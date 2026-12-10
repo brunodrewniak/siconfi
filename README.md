@@ -17,25 +17,25 @@ As páginas organizam os anexos oficiais do **Relatório Resumido da Execução 
 ## 📊 Demonstrativos Disponíveis
 
 ### 📋 SICONFI - Relatório Resumido da Execução Orçamentária (RREO)
-- 📑 **[Anexo 1](siconfi/rreo_anexo1.html)** - Balanço Orçamentário
-- 📑 **[Anexo 2](siconfi/rreo_anexo2.html)** - Despesas por Função/Subfunção
-- 📑 **[Anexo 3](siconfi/rreo_anexo3.html)** - Receita Corrente Líquida (RCL)
-- 📑 **[Anexo 4](siconfi/rreo_anexo4.html)** - Receitas/Despesas Previdenciárias
-- 📑 **[Anexo 6](siconfi/rreo_anexo6.html)** - Resultados Primário e Nominal
-- 📑 **[Anexo 7](siconfi/rreo_anexo7.html)** - Restos a Pagar
-- 📑 **[Anexo 9](siconfi/rreo_anexo9.html)** - Operações de Crédito / Regra de Ouro
-- 📑 **[Anexo 10](siconfi/rreo_anexo10.html)** - Projeção Atuarial do RPPS
-- 📑 **[Anexo 11](siconfi/rreo_anexo11.html)** - Alienação de Ativos
-- 📑 **[Anexo 13](siconfi/rreo_anexo13.html)** - Parcerias Público-Privadas (PPP)
-- 📑 **[Anexo 14](siconfi/rreo_anexo14.html)** - Demonstrativo Simplificado
+- 📑 **[Anexo 1](anexos/rreo_anexo1.html)** - Balanço Orçamentário
+- 📑 **[Anexo 2](anexos/rreo_anexo2.html)** - Despesas por Função/Subfunção
+- 📑 **[Anexo 3](anexos/rreo_anexo3.html)** - Receita Corrente Líquida (RCL)
+- 📑 **[Anexo 4](anexos/rreo_anexo4.html)** - Receitas/Despesas Previdenciárias
+- 📑 **[Anexo 6](anexos/rreo_anexo6.html)** - Resultados Primário e Nominal
+- 📑 **[Anexo 7](anexos/rreo_anexo7.html)** - Restos a Pagar
+- 📑 **[Anexo 9](anexos/rreo_anexo9.html)** - Operações de Crédito / Regra de Ouro
+- 📑 **[Anexo 10](anexos/rreo_anexo10.html)** - Projeção Atuarial do RPPS
+- 📑 **[Anexo 11](anexos/rreo_anexo11.html)** - Alienação de Ativos
+- 📑 **[Anexo 13](anexos/rreo_anexo13.html)** - Parcerias Público-Privadas (PPP)
+- 📑 **[Anexo 14](anexos/rreo_anexo14.html)** - Demonstrativo Simplificado
 
 ### 🛡️ SICONFI - Relatório de Gestão Fiscal (RGF)
-- 🛡️ **[Anexo 1](siconfi/rgf_anexo1.html)** - Despesa com Pessoal
-- 🛡️ **[Anexo 2](siconfi/rgf_anexo2.html)** - Dívida Consolidada Líquida
-- 🛡️ **[Anexo 3](siconfi/rgf_anexo3.html)** - Garantias e Contragarantias
-- 🛡️ **[Anexo 4](siconfi/rgf_anexo4.html)** - Operações de Crédito
-- 🛡️ **[Anexo 5](siconfi/rgf_anexo5.html)** - Disponibilidade de Caixa e Restos a Pagar
-- 🛡️ **[Anexo 6](siconfi/rgf_anexo6.html)** - Simplificado do Relatório de Gestão Fiscal
+- 🛡️ **[Anexo 1](anexos/rgf_anexo1.html)** - Despesa com Pessoal
+- 🛡️ **[Anexo 2](anexos/rgf_anexo2.html)** - Dívida Consolidada Líquida
+- 🛡️ **[Anexo 3](anexos/rgf_anexo3.html)** - Garantias e Contragarantias
+- 🛡️ **[Anexo 4](anexos/rgf_anexo4.html)** - Operações de Crédito
+- 🛡️ **[Anexo 5](anexos/rgf_anexo5.html)** - Disponibilidade de Caixa e Restos a Pagar
+- 🛡️ **[Anexo 6](anexos/rgf_anexo6.html)** - Simplificado do Relatório de Gestão Fiscal
 
 ---
 
