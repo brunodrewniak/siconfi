@@ -127,21 +127,24 @@ Aguardando consulta...
 
 <div class="row g-3">
 
-<div class="col-md-3">
+<div class="col-md-2">
 <label class="form-label fw-semibold">Exercício</label>
 <input type="number" id="filtroExercicio" class="form-control" value="2026" min="2000" max="2100">
 </div>
 
-<div class="col-md-4">
-<label class="form-label fw-semibold">Quadrimestre</label>
+<div class="col-md-3">
+<label class="form-label fw-semibold">Bimestre (RREO)</label>
 <select id="filtroBimestre" class="form-select">
-<option value="2">1º Quadrimestre (Jan-Abr)</option>
-<option value="4" selected>2º Quadrimestre (Mai-Ago)</option>
-<option value="6">3º Quadrimestre (Set-Dez)</option>
+<option value="1">1º Bimestre (Jan-Fev)</option>
+<option value="2">2º Bimestre (Jan-Abr)</option>
+<option value="3">3º Bimestre (Jan-Jun)</option>
+<option value="4" selected>4º Bimestre (Jan-Ago)</option>
+<option value="5">5º Bimestre (Jan-Out)</option>
+<option value="6">6º Bimestre (Jan-Dez)</option>
 </select>
 </div>
 
-<div class="col-md-4">
+<div class="col-md-3">
 <label class="form-label fw-semibold">Ente (código IBGE)</label>
 <input type="text" id="filtroEnte" class="form-control" value="4104204">
 </div>
@@ -151,9 +154,12 @@ Aguardando consulta...
 <input type="hidden" id="filtroEsfera" value="M">
 <input type="hidden" id="filtroPoder" value="E">
 
-<div class="col-md-1 d-flex align-items-end">
-<button id="btnConsultar" class="btn btn-primary w-100" title="Consultar">
-<i class="bi bi-search"></i>
+<div class="col-md-4 d-flex align-items-end gap-2">
+<button id="btnConsultar" class="btn btn-primary flex-fill" title="Consultar o exercício e o bimestre selecionados">
+<i class="bi bi-search"></i> Consultar
+</button>
+<button id="btnRecente" class="btn btn-outline-primary flex-fill" title="Busca o bimestre mais recente com dados publicados; se o último ainda não saiu, recua automaticamente">
+<i class="bi bi-lightning-charge"></i> Mais recente
 </button>
 </div>
 
@@ -233,10 +239,10 @@ Dívida Consolidada Líquida (cruzamento) — RGF Anexo 2: <code id="urlRgfTexto
 
 <section id="posicao" class="mb-4">
 <h4 class="mb-1">Posição do município</h4>
-<div class="small-muted mb-3" id="posicaoPeriodo">Acumulado até o quadrimestre selecionado.</div>
+<div class="small-muted mb-3" id="posicaoPeriodo">Acumulado até o bimestre selecionado.</div>
 <div id="leitura" class="card leitura mb-3 d-none"><div class="card-body py-3"></div></div>
 <div class="row g-3" id="cardsPosicao"></div>
-<div class="small-muted mt-2">Faixas: verde = dentro da folga; amarelo = atenção; vermelho = limite ultrapassado. Mínimos de saúde e educação são anuais: abaixo do mínimo antes do 3º quadrimestre fica em atenção. Dados ausentes na API aparecem em cinza.</div>
+<div class="small-muted mt-2">Faixas: verde = dentro da folga; amarelo = atenção; vermelho = limite ultrapassado. Mínimos de saúde e educação são anuais: abaixo do mínimo antes do 6º bimestre (dezembro) fica em atenção. Dados ausentes na API aparecem em cinza.</div>
 </section>
 
 <section id="secPrimNom" class="row g-3 mb-4">
@@ -836,52 +842,59 @@ function getConta(mapa, cod, fallback){
   return item ? item.conta : (fallback || cod);
 }
 
-function bimestreParaQuadrimestre(bimestre){
-  return Math.ceil(Number(bimestre) / 2);
+// Quadrimestre do RGF correspondente a um bimestre: o último já encerrado até o fim dele
+// (bimestre 1 ainda não fecha nenhum quadrimestre do ano: usa o 3º do exercício anterior).
+function rgfAlvo(ano, b){
+  const q = Math.floor(Number(b) / 2);
+  return q >= 1 ? { ano, q } : { ano: ano - 1, q:3 };
 }
 
 
 // -------------------- Período padrão e recuo automático --------------------
-// O painel trabalha por quadrimestre (RGF) e usa o bimestre de fechamento dele no RREO
-// (1º quad = 2º bim, 2º quad = 4º bim, 3º quad = 6º bim).
-let periodoFonte = {};      // chave -> { ano, q, url, recuou, vazio }  (período realmente encontrado)
-let modoAutomatico = false; // true: abriu a página (recua se não houver dados); false: busca manual (zera se não houver)
+// O período principal é o bimestre do RREO (1 a 6). O RGF (quadrimestral) acompanha o último
+// quadrimestre encerrado até esse bimestre (2º bim → 1º quad, 4º bim → 2º quad, 6º bim → 3º quad).
+let periodoFonte = {};      // chave -> { ano, b (RREO) ou q (RGF), url, recuou, vazio }  (período realmente encontrado)
+let modoAutomatico = false; // true: "Mais recente" / abertura (recua se não houver dados); false: busca manual (zera se não houver)
 
 const TIPO_FONTE = { rreo:"RREO", rreo1:"RREO", rreo7:"RREO", rgf1:"RGF", rgf2:"RGF", rgf5:"RGF" };
 const NOME_FONTE = { rreo:"RREO Anexo 14", rgf2:"RGF Anexo 2", rgf1:"RGF Anexo 1", rreo1:"RREO Anexo 01", rreo7:"RREO Anexo 07", rgf5:"RGF Anexo 5" };
 
-// Último quadrimestre já encerrado em relação à data de hoje
-function ultimoQuadrimestreFechado(hoje = new Date()){
-  const mes = hoje.getMonth() + 1, ano = hoje.getFullYear();
-  if(mes >= 9) return { ano, q:2 };   // jan-ago fechado
-  if(mes >= 5) return { ano, q:1 };   // jan-abr fechado
-  return { ano: ano - 1, q:3 };       // exercício anterior inteiro
+// Último bimestre já encerrado em relação à data de hoje. O RREO sai até 30 dias depois do fim do
+// bimestre; se ainda não saiu, a busca automática recua para o anterior.
+function ultimoBimestreFechado(hoje = new Date()){
+  const b = Math.floor(hoje.getMonth() / 2);
+  return b >= 1 ? { ano: hoje.getFullYear(), b } : { ano: hoje.getFullYear() - 1, b:6 };
 }
-function quadAnterior({ ano, q }){ return q > 1 ? { ano, q: q - 1 } : { ano: ano - 1, q: 3 }; }
-function aplicarFiltros({ ano, q }){
+function bimAnterior({ ano, b }){ return b > 1 ? { ano, b: b - 1 } : { ano: ano - 1, b:6 }; }
+function quadAnterior({ ano, q }){ return q > 1 ? { ano, q: q - 1 } : { ano: ano - 1, q:3 }; }
+function aplicarFiltros({ ano, b }){
   $("filtroExercicio").value = ano;
-  $("filtroBimestre").value = String(q * 2);
+  $("filtroBimestre").value = String(b);
 }
 // Quadrimestre efetivamente encontrado para o RGF Anexo 2 (colunas "Até o Nº Quadrimestre")
 function qDiv(){ const p = periodoFonte.rgf2; return p && !p.vazio ? p.q : (metaConsulta.quadrimestre || 1); }
+// Mês (1-12) em que termina o período encontrado de cada fonte
+function fimMes(chave, p){ return TIPO_FONTE[chave] === "RREO" ? p.b * 2 : p.q * 4; }
 function textoPeriodo(chave, p){
-  return TIPO_FONTE[chave] === "RREO" ? `${p.q * 2}º Bimestre/${p.ano}` : `${p.q}º Quadrimestre/${p.ano}`;
+  return TIPO_FONTE[chave] === "RREO" ? `${p.b}º Bimestre/${p.ano}` : `${p.q}º Quadrimestre/${p.ano}`;
 }
 
-// Busca uma fonte a partir de "inicio". No modo automático recua quadrimestre a quadrimestre
-// (e de ano em ano) até achar dados; no manual consulta só o período escolhido.
+// Busca uma fonte a partir de "inicio" ({ano, b}, sempre em bimestre). O RREO usa o bimestre; o RGF usa o
+// último quadrimestre encerrado até ele. No modo automático recua período a período (até 4 exercícios)
+// até achar dados; no manual consulta só o período escolhido.
 async function buscarFonte(chave, anexo, inicio, paginado){
-  const tipo = TIPO_FONTE[chave];
-  const max = modoAutomatico ? 12 : 1; // até 4 exercícios para trás
-  const urlDe = a => tipo === "RREO" ? montarUrlRREO(a.q * 2, anexo, a.ano) : montarUrlRGF(a.q, anexo, a.ano);
-  let alvo = inicio;
+  const rreo = TIPO_FONTE[chave] === "RREO";
+  const max = modoAutomatico ? (rreo ? 24 : 12) : 1;
+  let alvo = rreo ? { ano:inicio.ano, b:inicio.b } : rgfAlvo(inicio.ano, inicio.b);
+  const ini = alvo;
+  const urlDe = a => rreo ? montarUrlRREO(a.b, anexo, a.ano) : montarUrlRGF(a.q, anexo, a.ano);
   for(let i = 0; i < max; i++){
     const url = urlDe(alvo);
     const lista = paginado ? await buscarTodos(url) : await buscarJson(url);
-    if(lista.length){ periodoFonte[chave] = { ano:alvo.ano, q:alvo.q, url, recuou: i > 0 }; return lista; }
-    alvo = quadAnterior(alvo);
+    if(lista.length){ periodoFonte[chave] = Object.assign({}, alvo, { url, recuou: i > 0 }); return lista; }
+    alvo = rreo ? bimAnterior(alvo) : quadAnterior(alvo);
   }
-  periodoFonte[chave] = { ano:inicio.ano, q:inicio.q, url:urlDe(inicio), vazio:true };
+  periodoFonte[chave] = Object.assign({}, ini, { url:urlDe(ini), vazio:true });
   return [];
 }
 
@@ -944,24 +957,25 @@ async function consultarTudo(automatico){
   periodoFonte = {};
   dataConsulta = new Date().toLocaleString("pt-BR",{ dateStyle:"short", timeStyle:"short" });
   const inicio = modoAutomatico
-    ? ultimoQuadrimestreFechado()
-    : { ano: Number($("filtroExercicio").value), q: bimestreParaQuadrimestre(Number($("filtroBimestre").value)) };
+    ? ultimoBimestreFechado()
+    : { ano: Number($("filtroExercicio").value), b: Number($("filtroBimestre").value) };
   if(modoAutomatico) aplicarFiltros(inicio);
 
   mostrarLoading(true, "Consultando RREO (Resultado Primário/Nominal) e RGF (Dívida Consolidada)...");
-  mostrarStatus(`Buscando RREO Anexo 14 — ${inicio.q * 2}º bimestre/${inicio.ano}...`);
+  mostrarStatus(`Buscando RREO Anexo 14 — ${inicio.b}º bimestre/${inicio.ano}...`);
 
   try {
     // 1) A fonte principal (RREO Anexo 14) define o período exibido pelo painel
     const listaRreo = await buscarFonte("rreo", "RREO-Anexo 14", inicio, false);
     const pr = periodoFonte.rreo;
-    const alvo = pr.vazio ? inicio : { ano:pr.ano, q:pr.q };
+    const alvo = pr.vazio ? inicio : { ano:pr.ano, b:pr.b };
     aplicarFiltros(alvo);
-    const bimestreAtual = alvo.q * 2, quadrimestreAtual = alvo.q;
+    const bimestreAtual = alvo.b;
     $("urlRreoTexto").textContent = pr.url;
 
-    // 2) RGF Anexo 2 a partir do período principal (recua sozinho se o quadrimestre ainda não saiu)
-    mostrarStatus(`Buscando RGF Anexo 2 — ${alvo.q}º quadrimestre/${alvo.ano}...`);
+    // 2) RGF Anexo 2: último quadrimestre encerrado até o bimestre (recua sozinho se ainda não saiu)
+    const rgfIni = rgfAlvo(alvo.ano, alvo.b), quadrimestreAtual = rgfIni.q;
+    mostrarStatus(`Buscando RGF Anexo 2 — ${rgfIni.q}º quadrimestre/${rgfIni.ano}...`);
     const listaRgf = await buscarFonte("rgf2", "RGF-Anexo 02", alvo, false);
     $("urlRgfTexto").textContent = periodoFonte.rgf2.url;
 
@@ -986,7 +1000,7 @@ async function consultarTudo(automatico){
     renderizarGraficos();
     renderizarExtras();
 
-    const rotAlvo = `${quadrimestreAtual}º quadrimestre (${bimestreAtual}º bimestre) de ${alvo.ano}`;
+    const rotAlvo = `${bimestreAtual}º bimestre de ${alvo.ano}`;
     const recuaram = Object.entries(periodoFonte).filter(([k,p]) => p.recuou && !(manuais[k]))
       .map(([k,p]) => `${NOME_FONTE[k]} (${textoPeriodo(k,p)})`);
     if(!Object.keys(dadosAnexo14).length){
@@ -996,7 +1010,7 @@ async function consultarTudo(automatico){
     } else if(falhasExtras.length){
       mostrarStatus(`Dados principais carregados (${rotAlvo}). Sem dados em: ${falhasExtras.join("; ")}. Os indicadores dependentes ficam em cinza; é possível anexar o JSON correspondente.`, "warning");
     } else {
-      const ref = modoAutomatico && pr.recuou ? ` (último período com dados; o ${inicio.q}º quadrimestre de ${inicio.ano} ainda não tem dados)` : "";
+      const ref = modoAutomatico && pr.recuou ? ` (último período com dados; o ${inicio.b}º bimestre de ${inicio.ano} ainda não tem dados)` : "";
       const rec = recuaram.length ? ` Anexos com período anterior ao principal: ${recuaram.join("; ")}.` : "";
       mostrarStatus(`Dados carregados com sucesso — ${rotAlvo}${ref}.${rec}`, recuaram.length ? "warning" : "success");
     }
@@ -1037,7 +1051,8 @@ function atualizarCabecalho(){
   $("navInstituicao").textContent = inst;
   $("kpiEnte").textContent = `${inst} — ${metaConsulta.bimestre}º Bimestre/${metaConsulta.exercicio}`;
   $("printInstituicao").textContent = String(metaConsulta.instituicao || "MUNICÍPIO DE CAMPO LARGO").toUpperCase();
-  $("printPeriodo").textContent = `Entidade: ${inst} (IBGE ${metaConsulta.cod_ibge || "-"}) — ${metaConsulta.bimestre}º Bimestre / ${metaConsulta.quadrimestre}º Quadrimestre de ${metaConsulta.exercicio}`;
+  const cxp = ctx();
+  $("printPeriodo").textContent = `Entidade: ${inst} (IBGE ${metaConsulta.cod_ibge || "-"}) — RREO: ${cxp.b}º Bimestre/${cxp.ano} · RGF: ${cxp.q}º Quadrimestre/${cxp.anoQ}`;
 }
 
 function situacaoResultado(valor, tipo){
@@ -1050,6 +1065,27 @@ function situacaoResultado(valor, tipo){
     : { texto: tipo === "nominal" ? "Dívida líquida em expansão" : "Déficit primário", classe:"vermelho" };
 }
 
+// Compara o Resultado Nominal e a variação da DCL no MESMO ponto de corte: o RGF fecha em 4 × quadrimestre
+// meses, então o nominal usado é o do bimestre 2 × quadrimestre (já carregado na evolução bimestral).
+function calcConv(){
+  const c = ctx();
+  const dclAtual = getValor(dadosDivida, COD_DCL, colQuad(qDiv()));
+  const dclAnterior = getValor(dadosDivida, COD_DCL, COL_SALDO_ANTERIOR);
+  const variacao = dclAtual - dclAnterior;
+  const bimRef = qDiv() * 2;
+  const mesmoAno = c.anoQ === c.ano;
+  let nominalRef = null;
+  if(mesmoAno){
+    if(bimRef === c.b) nominalRef = getValor(dadosAnexo14, COD_NOMINAL, COL_APURADO);
+    else { const e = evolucaoBimestral.find(x => x.bimestre === bimRef); nominalRef = e ? e.nominalApurado : null; }
+  }
+  const rcl = getValor(dadosAnexo14, COD_RCL, COL_RCL_VALOR);
+  const comparavel = mesmoAno && nominalRef !== null && nominalRef !== undefined;
+  const divergencia = comparavel ? nominalRef + variacao : null;
+  const percRcl = comparavel ? (rcl ? Math.abs(divergencia) / rcl * 100 : 0) : null;
+  return { dclAtual, dclAnterior, variacao, bimRef, mesmoAno, nominalRef, rcl, comparavel, divergencia, percRcl };
+}
+
 function atualizarKPIs(){
   const primarioApurado = getValor(dadosAnexo14, COD_PRIMARIO, COL_APURADO);
   const primarioMeta = getValor(dadosAnexo14, COD_PRIMARIO, COL_META);
@@ -1059,9 +1095,8 @@ function atualizarKPIs(){
   const nominalPerc = getValor(dadosAnexo14, COD_NOMINAL, COL_PERC);
   const rcl = getValor(dadosAnexo14, COD_RCL, COL_RCL_VALOR);
 
-  const dclAtual = getValor(dadosDivida, COD_DCL, colQuad(qDiv()));
-  const dclAnterior = getValor(dadosDivida, COD_DCL, COL_SALDO_ANTERIOR);
-  const variacaoDcl = dclAtual - dclAnterior;
+  const cv = calcConv();
+  const dclAtual = cv.dclAtual, variacaoDcl = cv.variacao;
 
   $("kpiPrimario").textContent = moedaContabil(primarioApurado);
   $("kpiNominal").textContent = moedaContabil(nominalApurado);
@@ -1080,14 +1115,12 @@ function atualizarKPIs(){
   $("kpiNominalSituacao").textContent = sitNominal.texto;
   $("kpiNominalCard").className = "card kpi h-100 kpi-" + sitNominal.classe;
 
-  // Convergência: diferença entre o Resultado Nominal apurado e a variação
-  // da DCL apurada de forma independente pelo RGF - Anexo 2.
-  const divergencia = nominalApurado + variacaoDcl;
-  const divergenciaPercRcl = rcl ? Math.abs(divergencia) / rcl * 100 : 0;
-  const convergente = divergenciaPercRcl < 1; // divergência menor que 1% da RCL: considerada aceitável
-  $("kpiConvergencia").textContent = convergente ? "Convergente" : "Divergência relevante";
-  $("kpiConvergencia").className = "valor cor-" + (convergente ? "verde" : "amarelo");
-  $("kpiConvergenciaCard").className = "card kpi h-100 kpi-" + (convergente ? "verde" : "amarelo");
+  // Convergência: Resultado Nominal e variação da DCL (RGF - Anexo 2), comparados no mesmo ponto de corte.
+  const convergente = cv.comparavel && cv.percRcl < 1; // divergência menor que 1% da RCL: considerada aceitável
+  const clsConv = !cv.comparavel ? "cinza" : convergente ? "verde" : "amarelo";
+  $("kpiConvergencia").textContent = !cv.comparavel ? "Não comparável" : convergente ? "Convergente" : "Divergência relevante";
+  $("kpiConvergencia").className = "valor cor-" + clsConv;
+  $("kpiConvergenciaCard").className = "card kpi h-100 kpi-" + clsConv;
 }
 
 // -------------------- Posição do município (cards por tema) --------------------
@@ -1132,8 +1165,8 @@ function cardPosicao(tema, icone, status, destaque, linhas){
 }
 
 function renderizarPosicao(){
-  const q = metaConsulta.quadrimestre || 1;
-  const qd = qDiv(); // quadrimestre em que o RGF Anexo 2 foi encontrado (pode ser anterior ao principal)
+  const b = metaConsulta.bimestre || 6, cx0 = ctx();
+  const qd = qDiv(); // quadrimestre em que o RGF Anexo 2 foi encontrado (pode ser anterior ao do bimestre)
   const qCol = colQuad(qd), qAnt = qd === 1 ? COL_SALDO_ANTERIOR : colQuad(qd-1);
   const rcl = getValor(dadosAnexo14, COD_RCL, COL_RCL_VALOR);
   const cards = []; const alertas = []; let pior = "verde";
@@ -1179,10 +1212,10 @@ function renderizarPosicao(){
   // 5. Educação e saúde
   const mde = pctAplicado(dadosAnexo14,/desenvolvimento.{0,3}do.{0,3}ensino|\bmde\b/), sau = pctAplicado(dadosAnexo14,/servicos.{0,3}publicos.{0,3}de.{0,3}saude|\basps\b/);
   if(mde === null || sau === null) console.table(Object.entries(dadosAnexo14).map(([cod,i]) => ({ cod_conta:cod, conta:i.conta, colunas:Object.keys(i.valores).join(" | ") })));
-  const avalia = (v,min) => v === null ? "cinza" : v >= min ? "verde" : (q >= 3 ? "vermelho" : "amarelo");
+  const avalia = (v,min) => v === null ? "cinza" : v >= min ? "verde" : (b >= 6 ? "vermelho" : "amarelo");
   const sM = avalia(mde,25), sS = avalia(sau,15), stE = [sM,sS].sort((a,b)=>ordem[b]-ordem[a])[0];
   cards.push(cardPosicao("Educação e saúde","bi-mortarboard",stE,`${pct(mde)} · ${pct(sau)}`,
-    [`Ensino: ${pct(mde)} aplicado (mínimo anual 25%)`, `Saúde: ${pct(sau)} aplicado (mínimo anual 15%)`, stE==="cinza"?`Não encontrei as linhas no RREO (${Object.keys(dadosAnexo14).length} contas carregadas). Abra o Console (F12) para ver os nomes.`:(q<3?"Mínimos anuais: ainda há tempo até dezembro.":"Fechamento do exercício: mínimo deve estar cumprido.")])); reg("Educação e saúde", stE);
+    [`Ensino: ${pct(mde)} aplicado (mínimo anual 25%)`, `Saúde: ${pct(sau)} aplicado (mínimo anual 15%)`, stE==="cinza"?`Não encontrei as linhas no RREO (${Object.keys(dadosAnexo14).length} contas carregadas). Abra o Console (F12) para ver os nomes.`:(b<6?"Mínimos anuais: ainda há tempo até dezembro.":"Fechamento do exercício: mínimo deve estar cumprido.")])); reg("Educação e saúde", stE);
 
   // 6. Risco de longo prazo
   const atu = vexato(achar(dadosDivida,/passivo atuarial/), qCol);
@@ -1195,7 +1228,7 @@ function renderizarPosicao(){
   }
 
   $("cardsPosicao").innerHTML = cards.join("");
-  $("posicaoPeriodo").textContent = `Acumulado até o ${q}º quadrimestre de ${$("filtroExercicio").value} — ${metaConsulta.instituicao || "Campo Largo"}.`;
+  $("posicaoPeriodo").textContent = `RREO acumulado até o ${cx0.b}º bimestre de ${cx0.ano} (${cx0.fim}); RGF até o ${cx0.q}º quadrimestre de ${cx0.anoQ} (${cx0.fimQ}) — ${metaConsulta.instituicao || "Campo Largo"}.`;
   const msg = pior === "vermelho" ? `Há limite ultrapassado: ${alertas.join(", ")}.`
     : pior === "amarelo" ? `Sem descumprimento de limites, com pontos de atenção em: ${alertas.join(", ")}.`
     : "Posição confortável em todos os temas avaliados.";
@@ -1236,7 +1269,7 @@ $("arquivoJson").addEventListener("change", async ev => {
     const idx = indexarPorConta(lista);
     const anexoArq = (lista.find(i => i && i.anexo) || {}).anexo;
     const b = Number($("filtroBimestre").value);
-    metaConsulta = Object.assign({}, idx.meta, metaConsulta, { bimestre:b, quadrimestre:bimestreParaQuadrimestre(b) });
+    metaConsulta = Object.assign({}, idx.meta, metaConsulta, { bimestre:b, quadrimestre:rgfAlvo(Number($("filtroExercicio").value), b).q });
     if(tipo === "dcaab" || tipo === "dcac"){
       const k = tipo === "dcaab" ? "ab" : "c";
       const anoArq = Number((lista.find(i => i && i.exercicio) || {}).exercicio) || (Number($("filtroExercicio").value) - 1);
@@ -1280,18 +1313,15 @@ function renderizarTabelas(){
   $("printTbodyPrimario").innerHTML = htmlPrimario;
   $("printTbodyNominal").innerHTML = htmlNominal;
 
-  const dclAtual = getValor(dadosDivida, COD_DCL, colQuad(qDiv()));
-  const dclAnterior = getValor(dadosDivida, COD_DCL, COL_SALDO_ANTERIOR);
-  const variacaoDcl = dclAtual - dclAnterior;
-  const nominalApurado = getValor(dadosAnexo14, COD_NOMINAL, COL_APURADO);
-  const divergencia = nominalApurado + variacaoDcl;
-
+  const cv = calcConv(), cxv = ctx();
   const htmlValidacao = `
-    <tr><td>Dívida Consolidada Líquida — Saldo do Exercício Anterior</td><td class="valor">${moedaContabil(dclAnterior)}</td></tr>
-    <tr><td>Dívida Consolidada Líquida — Até o ${qDiv()}º Quadrimestre</td><td class="valor">${moedaContabil(dclAtual)}</td></tr>
-    <tr class="total"><td>Variação da DCL no Exercício (independente, via RGF)</td><td class="valor">${moedaContabil(variacaoDcl)}</td></tr>
-    <tr><td>Resultado Nominal Apurado (RREO - Anexo 14)</td><td class="valor">${moedaContabil(nominalApurado)}</td></tr>
-    <tr class="total"><td>Divergência entre as duas fontes</td><td class="valor">${moedaContabil(divergencia)}</td></tr>
+    <tr><td>Dívida Consolidada Líquida — Saldo do Exercício Anterior (31/12/${cxv.anoQ - 1})</td><td class="valor">${moedaContabil(cv.dclAnterior)}</td></tr>
+    <tr><td>Dívida Consolidada Líquida — Até o ${qDiv()}º Quadrimestre (${cxv.fimQ}/${cxv.anoQ})</td><td class="valor">${moedaContabil(cv.dclAtual)}</td></tr>
+    <tr class="total"><td>Variação da DCL no Exercício (independente, via RGF)</td><td class="valor">${cv.mesmoAno ? moedaContabil(cv.variacao) : "-"}</td></tr>
+    <tr><td>Resultado Nominal Apurado até o ${cv.bimRef}º Bimestre, mesmo ponto de corte (RREO - Anexo 14)</td><td class="valor">${cv.nominalRef === null ? "-" : moedaContabil(cv.nominalRef)}</td></tr>
+    <tr class="total"><td>Divergência entre as duas fontes</td><td class="valor">${cv.comparavel ? moedaContabil(cv.divergencia) : "-"}</td></tr>
+    ${cv.mesmoAno && cv.bimRef !== cxv.b ? `<tr><td>Para referência: Resultado Nominal Apurado até o ${cxv.b}º Bimestre (ainda sem RGF correspondente)</td><td class="valor">${moedaContabil(getValor(dadosAnexo14, COD_NOMINAL, COL_APURADO))}</td></tr>` : ""}
+    ${!cv.mesmoAno ? `<tr><td colspan="2" class="small-muted">O RGF disponível é de exercício anterior ao do RREO: a variação da DCL cobre outro período e não é comparada.</td></tr>` : ""}
   `;
   $("tbodyValidacao").innerHTML = htmlValidacao;
   $("printTbodyValidacao").innerHTML = htmlValidacao;
@@ -1384,22 +1414,17 @@ function graficoEvolucao(){
 
 // 4. Convergência: Resultado Nominal x Variação da DCL
 function graficoConvergencia(){
-  const nominalApurado = getValor(dadosAnexo14, COD_NOMINAL, COL_APURADO);
-  const dclAtual = getValor(dadosDivida, COD_DCL, colQuad(qDiv()));
-  const dclAnterior = getValor(dadosDivida, COD_DCL, COL_SALDO_ANTERIOR);
-  const variacaoDcl = dclAtual - dclAnterior;
-  const divergencia = nominalApurado + variacaoDcl;
-  const rcl = getValor(dadosAnexo14, COD_RCL, COL_RCL_VALOR);
-  const divergenciaPercRcl = rcl ? Math.abs(divergencia) / rcl * 100 : 0;
-
-  $("descConvergencia").textContent = `Divergência: ${moedaContabil(divergencia)} (${divergenciaPercRcl.toFixed(2)}% da RCL) — ${divergenciaPercRcl < 1 ? "considerada aceitável" : "vale investigar a causa"}.`;
+  const cv = calcConv(), c = ctx();
+  $("descConvergencia").textContent = cv.comparavel
+    ? `Mesmo ponto de corte: Resultado Nominal até o ${cv.bimRef}º bimestre e DCL em ${c.fimQ}/${c.anoQ}. Divergência: ${moedaContabil(cv.divergencia)} (${cv.percRcl.toFixed(2)}% da RCL) — ${cv.percRcl < 1 ? "considerada aceitável" : "vale investigar a causa"}.`
+    : "Não comparável: o RGF disponível é de exercício anterior ao do RREO ou falta o resultado nominal do bimestre de corte.";
 
   destruirGrafico("convergencia");
   graficos.convergencia = new Chart($("graficoConvergencia"), {
     type: "bar",
     data: {
-      labels: ["Resultado Nominal Apurado (RREO)", "Redução da DCL (RGF)"],
-      datasets: [{ data:[nominalApurado, -variacaoDcl], backgroundColor:[CORES[3], CORES[6]] }]
+      labels: [`Resultado Nominal Apurado até o ${cv.bimRef}º bim. (RREO)`, "Redução da DCL (RGF)"],
+      datasets: [{ data:[cv.comparavel ? cv.nominalRef : null, cv.mesmoAno ? -cv.variacao : null], backgroundColor:[CORES[3], CORES[6]] }]
     },
     options: {
       responsive:true, maintainAspectRatio:false,
@@ -1501,6 +1526,7 @@ function prepararEImprimir(){
 
 $("btnImprimir").addEventListener("click", prepararEImprimir);
 $("btnConsultar").addEventListener("click", () => consultarTudo(false));
+$("btnRecente").addEventListener("click", () => consultarTudo(true));
 $("btnCsv").addEventListener("click", exportarCSV);
 
 // =====================================================================
@@ -2035,15 +2061,18 @@ let dataConsulta = "-";
 const NM = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 function janela12(q, ano){ const fim = q*4-1, ini = (fim+1)%12; return `${NM[ini]}/${ini === 0 ? ano : ano-1}–${NM[fim]}/${ano}`; }
 function ctx(){
-  const b = Number($("filtroBimestre").value) || 4, q = bimestreParaQuadrimestre(b);
+  const b = Number($("filtroBimestre").value) || 4;
   const ano = Number($("filtroExercicio").value) || new Date().getFullYear();
-  return { b, q, ano, fim:NM[q*4-1], parcial:q < 3, j12:janela12(q, ano) };
+  // RREO = bimestre (b, ano, fim); RGF = quadrimestre efetivamente encontrado (q, anoQ, fimQ)
+  const pq = periodoFonte.rgf2 && !periodoFonte.rgf2.vazio ? periodoFonte.rgf2 : rgfAlvo(ano, b);
+  const q = pq.q, anoQ = pq.ano;
+  return { b, q, ano, anoQ, fim:NM[b*2-1], fimQ:NM[q*4-1], parcial:b < 6, difQ:(anoQ !== ano || q*4 !== b*2), j12:janela12(q, anoQ) };
 }
 const FT = (k, l) => manuais[k] ? `${l} (JSON anexado)` : l;
 
 // Metadados por indicador: f = fonte, p = período, c = critério de cálculo, l = base legal, a = acumulado no exercício
 function M(chave){
-  const c = ctx(), ac = `jan–${c.fim}/${c.ano}, acumulado`, pos = `posição em ${c.fim}/${c.ano}`;
+  const c = ctx(), ac = `jan–${c.fim}/${c.ano}, acumulado`, pos = `posição em ${c.fimQ}/${c.anoQ}`;
   const base = $("selBaseDespesa") ? $("selBaseDespesa").value : "empenhada";
   const r14 = FT("rreo","RREO Anexo 14"), g2 = FT("rgf2","RGF Anexo 2"), r1 = FT("rreo1","RREO Anexo 01");
   const LRF48 = "LRF art. 4º, §1º e art. 53, III (metas e resultados); demonstrativo simplificado: art. 48";
@@ -2051,10 +2080,10 @@ function M(chave){
     prim:{ f:r14, p:ac, a:1, c:"Receita primária − despesa primária no regime de caixa (despesa paga + restos a pagar pagos), sem RPPS, método 'acima da linha'. Positivo = superávit.", l:LRF48 },
     nom:{ f:r14, p:ac, a:1, c:"Variação da Dívida Consolidada Líquida no exercício (método 'abaixo da linha'), sem RPPS. Positivo = a DCL diminuiu.", l:LRF48 },
     pctmeta:{ f:r14, p:ac, a:1, c:"Apurado ÷ meta da LDO. Quando a meta é negativa (déficit admitido), o percentual sai com sinal negativo: leia pelos valores em reais, não pelo percentual.", l:LRF48 },
-    conv:{ f:`${r14} + ${g2}`, p:`${ac}; DCL em ${c.fim}/${c.ano}`, a:1, c:"Resultado nominal apurado + variação da DCL (RGF). Em tese os dois têm o mesmo módulo e sinais opostos, então a soma tende a zero. Tolerância do painel: 1% da RCL.", l:"LRF art. 53, III e art. 55, I, b" },
+    conv:{ f:`${r14} + ${g2}`, p:`nominal ${ac}; DCL em ${c.fimQ}/${c.anoQ}`, a:1, c:"Resultado nominal apurado até o bimestre que coincide com o fechamento do RGF (2 × o quadrimestre) + variação da DCL (RGF), para comparar o mesmo ponto de corte. Em tese os dois têm o mesmo módulo e sinais opostos, então a soma tende a zero. Tolerância do painel: 1% da RCL.", l:"LRF art. 53, III e art. 55, I, b" },
     rcl:{ f:r14, p:`12 meses até ${c.fim}/${c.ano}`, c:"Receita Corrente Líquida: soma dos 12 últimos meses, base dos limites da LRF.", l:"LRF art. 2º, IV" },
     dcl:{ f:g2, p:pos, c:"Dívida consolidada − deduções (caixa líquida de restos a pagar processados e depósitos, mais demais haveres). Negativa = disponibilidades maiores que a dívida.", l:"LRF art. 55, I, b; Resolução do Senado nº 40/2001" },
-    vardcl:{ f:g2, p:`${pos} contra 31/12/${c.ano-1}`, c:"DCL atual − DCL de 31/12 do exercício anterior. Negativo = a dívida líquida caiu.", l:"LRF art. 55, I, b" },
+    vardcl:{ f:g2, p:`${pos} contra 31/12/${c.anoQ-1}`, c:"DCL atual − DCL de 31/12 do exercício anterior. Negativo = a dívida líquida caiu.", l:"LRF art. 55, I, b" },
     end:{ f:g2, p:pos, c:"DCL ÷ RCL ajustada para limites de endividamento.", l:"Resolução do Senado nº 40/2001, art. 3º, II (120%); LRF art. 59, §1º, III (alerta 108%)" },
     liq:{ f:g2, p:pos, c:"Disponibilidade de caixa bruta do RGF Anexo 2, comparada com o quadrimestre anterior.", l:"LRF art. 55, I, b e III, a" },
     pess:{ f:FT("rgf1","RGF Anexo 1 (Poder Executivo)"), p:`12 meses: ${c.j12}`, c:"Despesa total com pessoal (liquidada + restos a pagar não processados inscritos, menos despesas não computadas) ÷ RCL ajustada. Só o Poder Executivo; o limite municipal total é 60%.", l:"LRF art. 19, III (60%); art. 20, III, b (54% Executivo); art. 22, p. único (prudencial 95%); art. 59, §1º, II (alerta 90%)" },
@@ -2154,9 +2183,12 @@ const LIMITACOES = [
 
 function renderAvisoParcial(){
   const c = ctx(), el = $("avisoParcial");
-  if(!c.parcial){ el.classList.add("d-none"); el.innerHTML = ""; return; }
+  if(!c.parcial && !c.difQ){ el.classList.add("d-none"); el.innerHTML = ""; return; }
+  const partes = [];
+  if(c.parcial) partes.push(`<strong>Período parcial: ${c.b}º bimestre de ${c.ano} (janeiro a ${c.fim}).</strong> Metas da LDO, mínimos de educação (25%) e saúde (15%) e o resultado do exercício são anuais, então comparações antes de dezembro são provisórias. Receitas sazonais (como o IPTU) e investimentos se concentram em certos meses, e o acumulado parcial não projeta o fechamento. Dívida ativa e tributos próprios usam o último exercício encerrado (${c.ano - 1}). Os cards afetados trazem a etiqueta <span class="badge text-bg-warning">parcial</span>.`);
+  if(c.difQ) partes.push(`<strong>Relatórios com cortes diferentes:</strong> o RREO (primário, nominal, execução, restos a pagar por poder, receitas) vai até ${c.fim}/${c.ano}, mas o RGF (pessoal, dívida, caixa) é quadrimestral e o último disponível vai até ${c.fimQ}/${c.anoQ}. Cada card informa o período da sua fonte.`);
   el.classList.remove("d-none");
-  el.innerHTML = `<i class="bi bi-hourglass-split"></i> <strong>Período parcial: ${c.q}º quadrimestre de ${c.ano} (janeiro a ${c.fim}).</strong> Metas da LDO, mínimos de educação (25%) e saúde (15%) e o resultado do exercício são anuais, então comparações antes de dezembro são provisórias. Receitas sazonais (como o IPTU) e investimentos se concentram em certos meses, e o acumulado parcial não projeta o fechamento. Dívida ativa e tributos próprios usam o último exercício encerrado (${c.ano - 1}). Os cards afetados trazem a etiqueta <span class="badge text-bg-warning">parcial</span>.`;
+  el.innerHTML = `<i class="bi bi-hourglass-split"></i> ` + partes.join("<br>");
 }
 
 function renderFontes(){
@@ -2175,28 +2207,28 @@ function renderFontes(){
     if(periodoFixo) periodo = periodoFixo;                                   // DCA: exercício
     else if(manual) periodo = `<span class="text-muted">conforme o arquivo anexado</span>`;
     else if(!p) periodo = `<span class="text-muted">—</span>`;
-    else if(p.vazio) periodo = `<span class="text-muted">nenhum${modoAutomatico ? " nos últimos 12 quadrimestres" : ""} (consultado: ${escapeHtml(textoPeriodo(chave, p))})</span>`;
+    else if(p.vazio) periodo = `<span class="text-muted">nenhum${modoAutomatico ? ` nos últimos ${TIPO_FONTE[chave] === "RREO" ? "24 bimestres" : "12 quadrimestres"}` : ""} (consultado: ${escapeHtml(textoPeriodo(chave, p))})</span>`;
     else {
-      const difere = principal && chave !== "rreo" && (p.ano !== principal.ano || p.q !== principal.q);
-      periodo = `<strong>${escapeHtml(textoPeriodo(chave, p))}</strong>` +
+      const difere = principal && chave !== "rreo" && (p.ano !== principal.ano || fimMes(chave, p) !== fimMes("rreo", principal));
+      periodo = `<strong>${escapeHtml(textoPeriodo(chave, p))}</strong> <span class="text-muted small">(até ${NM[fimMes(chave, p) - 1]}/${p.ano})</span>` +
         (p.recuou ? ` <span class="badge text-bg-warning" title="O período pedido ainda não tinha dados; foi usado o anterior mais recente">recuou</span>`
-                  : difere ? ` <span class="badge text-bg-warning" title="Período diferente do anexo principal">≠ principal</span>` : "");
+                  : difere ? ` <span class="badge text-bg-warning" title="Fecha em mês diferente do RREO principal (o RGF é quadrimestral)">≠ principal</span>` : "");
     }
     const url = p && p.url ? p.url : urlFallback;
     linhas.push(`<tr><td>${escapeHtml(rot)}</td><td><span class="badge ${cls}">${origem}</span></td><td>${periodo}</td><td class="valor">${n}</td><td class="small"><a href="${escapeHtml(url)}" target="_blank" rel="noopener">abrir consulta</a></td></tr>`);
   };
   add("RREO Anexo 14 (primário, nominal, RCL)", dadosAnexo14, manuais.rreo, manuaisArquivo.rreo, "rreo", montarUrlRREO(c.b));
-  add("RGF Anexo 2 (dívida consolidada líquida)", dadosDivida, manuais.rgf2, manuaisArquivo.rgf2, "rgf2", montarUrlRGF(c.q));
-  add("RGF Anexo 1 (despesa com pessoal)", dadosPessoal, manuais.rgf1, manuaisArquivo.rgf1, "rgf1", montarUrlRGF(c.q, "RGF-Anexo 01"));
+  add("RGF Anexo 2 (dívida consolidada líquida)", dadosDivida, manuais.rgf2, manuaisArquivo.rgf2, "rgf2", montarUrlRGF(c.q, "RGF-Anexo 02", c.anoQ));
+  add("RGF Anexo 1 (despesa com pessoal)", dadosPessoal, manuais.rgf1, manuaisArquivo.rgf1, "rgf1", montarUrlRGF(c.q, "RGF-Anexo 01", c.anoQ));
   add("RREO Anexo 01 (balanço orçamentário)", dadosRreo1, manuais.rreo1, manuaisArquivo.rreo1, "rreo1", montarUrlRREO(c.b, "RREO-Anexo 01"));
   add("RREO Anexo 07 (restos a pagar por poder)", dadosRreo7, manuais.rreo7, manuaisArquivo.rreo7, "rreo7", montarUrlRREO(c.b, "RREO-Anexo 07"));
-  add("RGF Anexo 5 (caixa e restos a pagar)", dadosRgf5, manuais.rgf5, manuaisArquivo.rgf5, "rgf5", montarUrlRGF(c.q, "RGF-Anexo 05"));
+  add("RGF Anexo 5 (caixa e restos a pagar)", dadosRgf5, manuais.rgf5, manuaisArquivo.rgf5, "rgf5", montarUrlRGF(c.q, "RGF-Anexo 05", c.anoQ));
   [["ab","DCA Anexo I-AB","DCA-Anexo I-AB"],["c","DCA Anexo I-C","DCA-Anexo I-C"]].forEach(([k, rot, anexo]) => {
     Object.keys(dadosDca[k] || {}).sort().forEach(a => add(`${rot} / ${a}`, dadosDca[k][a], !!manuaisDca[k][a], manuaisDcaArquivo[k][a], null, montarUrlDCA(a, anexo), `exercício ${a} (anual)`));
   });
   $("tbodyFontes").innerHTML = linhas.join("");
   const ente = metaConsulta.instituicao || "Campo Largo";
-  $("faixaMeta").innerHTML = `<i class="bi bi-clock-history"></i> <strong>Consulta em ${escapeHtml(dataConsulta)}</strong> · ${escapeHtml(ente)} · exercício ${c.ano}, ${c.q}º quadrimestre (janeiro a ${c.fim}) · ${api} fonte(s) via API, ${man} anexada(s), ${sem} sem dados`;
+  $("faixaMeta").innerHTML = `<i class="bi bi-clock-history"></i> <strong>Consulta em ${escapeHtml(dataConsulta)}</strong> · ${escapeHtml(ente)} · exercício ${c.ano}, ${c.b}º bimestre (janeiro a ${c.fim}); RGF até ${c.fimQ}/${c.anoQ} · ${api} fonte(s) via API, ${man} anexada(s), ${sem} sem dados`;
 }
 
 function renderMetodologia(){
@@ -2208,7 +2240,7 @@ function renderNotasImpressao(){
   const c = ctx();
   $("printNotas").innerHTML = `<strong>Notas:</strong> consulta realizada em ${escapeHtml(dataConsulta)}. Resultado primário em regime de caixa (despesa paga + restos a pagar pagos), sem RPPS; resultado nominal pela variação da DCL (positivo = redução). `
     + (c.parcial ? `Período parcial (janeiro a ${c.fim}/${c.ano}): metas e mínimos constitucionais são anuais. ` : "")
-    + `Pessoal: Poder Executivo, 12 meses (${c.j12}). Faixas de cor dos indicadores gerenciais são ilustrativas.`;
+    + `RGF até ${c.fimQ}/${c.anoQ}. Pessoal: Poder Executivo, 12 meses (${c.j12}). Faixas de cor dos indicadores gerenciais são ilustrativas.`;
 }
 
 function renderTransparencia(){
@@ -2224,7 +2256,7 @@ function renderTransparencia(){
 })();
 
 
-// Inicia consulta ao carregar a página: último quadrimestre fechado, recuando por anexo se não houver dados
+// Inicia consulta ao carregar a página: último bimestre fechado, recuando por anexo se não houver dados
 consultarTudo(true);
 </script>
 
