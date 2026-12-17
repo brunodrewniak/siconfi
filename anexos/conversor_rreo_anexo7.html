@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Conversor RREO Anexo 7 · CSV → JSON</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f6f9;
+            color: #333;
+            margin: 0;
+            padding: 40px 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .container {
+            background-color: #ffffff;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            max-width: 650px;
+            width: 100%;
+            text-align: center;
+        }
+        h1 { color: #1155cc; margin-top: 0; margin-bottom: 5px; font-size: 24px; }
+        .sub { color: #666; font-size: 14px; margin-top: 0; margin-bottom: 25px; line-height: 1.5; }
+        .file-input-wrapper { margin: 25px 0 15px 0; }
+        input[type="file"] { display: none; }
+        .btn-upload {
+            background-color: #1155cc; color: white; padding: 14px 28px; border-radius: 5px;
+            cursor: pointer; font-weight: bold; font-size: 15px;
+            transition: background 0.2s, border-color 0.2s; display: inline-block;
+            box-shadow: 0 2px 5px rgba(17, 85, 204, 0.3); border: 2px dashed transparent;
+        }
+        .btn-upload:hover { background-color: #0b3c94; }
+        .btn-upload.over { background-color: #0b3c94; border-color: #ffffff; }
+        .btn-action {
+            background-color: #1155cc; color: white; padding: 10px 20px; border-radius: 5px;
+            border: none; cursor: pointer; font-weight: bold; font-size: 14px; margin-top: 15px;
+            transition: background 0.2s; box-shadow: 0 2px 5px rgba(17, 85, 204, 0.3);
+        }
+        .btn-action:hover { background-color: #0b3c94; }
+        .card {
+            background-color: #f8f9fa; border: 1px solid #e0e0e0; border-radius: 6px;
+            padding: 18px; margin-top: 20px; text-align: left;
+        }
+        details summary { cursor: pointer; color: #1155cc; font-weight: bold; font-size: 14px; user-select: none; }
+        .meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 15px; }
+        label.field-label { display: block; font-size: 12px; color: #666; margin-bottom: 4px; font-weight: 600; }
+        input[type="text"], input[type="number"] {
+            width: 100%; font: inherit; font-size: 13px; padding: 8px; border: 1px solid #ccc;
+            border-radius: 4px; background: #fff; color: #333; box-sizing: border-box;
+        }
+        input[type="text"]:focus, input[type="number"]:focus { outline: none; border-color: #1155cc; }
+        dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; margin: 0; font-size: 14px; }
+        dt { color: #666; font-weight: 600; }
+        dd { margin: 0; color: #333; word-break: break-word; }
+        .box-success { background-color: #d1e7dd; color: #0f5132; padding: 15px; border-radius: 6px; margin-top: 20px; text-align: left; }
+        .box-warn {
+            background-color: #fff3cd; color: #664d03; border: 1px solid #ffecb5;
+            padding: 15px; border-radius: 6px; margin-top: 15px; text-align: left;
+        }
+        .box-warn ul { margin: 5px 0 0 0; padding-left: 20px; font-size: 13px; }
+        .box-err {
+            background-color: #f8d7da; color: #842029; padding: 15px; border-radius: 6px;
+            margin-top: 20px; font-weight: bold; font-size: 14px; text-align: left;
+        }
+        [hidden] { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Conversor RREO Anexo 7</h1>
+    <p class="sub">Restos a Pagar por Poder e Órgão (RREO) → estrutura Siconfi (JSON)<br>Selecione ou arraste o arquivo CSV original do demonstrativo.</p>
+
+    <div class="file-input-wrapper">
+        <label id="drop" for="file" class="btn-upload">
+            <strong>Selecionar e Converter CSV para JSON</strong>
+        </label>
+        <input type="file" id="file" accept=".csv,text/csv">
+    </div>
+
+    <details class="card">
+        <summary>Metadados do ente (editáveis)</summary>
+        <div class="meta" id="meta"></div>
+    </details>
+
+    <div id="result" hidden>
+        <div class="box-success">
+            <h2 style="margin: 0 0 10px 0; font-size: 16px; color: #0f5132;">Sucesso! O arquivo JSON foi gerado e baixado.</h2>
+            <dl id="summary"></dl>
+            <button id="again" class="btn-action">Baixar JSON novamente</button>
+        </div>
+
+        <div class="box-warn" id="warnBox" hidden>
+            <strong>Avisos durante o processamento:</strong>
+            <ul id="warns"></ul>
+        </div>
+    </div>
+
+    <div class="box-err" id="errBox" hidden>
+        <span id="errMsg"></span>
+    </div>
+</div>
+
+<script>
+/* ---------- Metadados fixos (copiados do JSON modelo) ---------- */
+const META = {
+  demonstrativo:'RREO', periodicidade:'B', instituicao:'Prefeitura Municipal de Campo Largo - PR', cod_ibge:4104204,
+  uf:'PR', populacao:144504, anexo:'RREO-Anexo 07', esfera:'M', rotulo:'Padrão', exercicio:2026, periodo:5
+};
+const BASE_URL = 'https://host-5hrds-scan.prosubnet.vcndados.oraclevcn.com/ords/cdwhprd/siconfi';
+
+/* ---------- Estrutura do demonstrativo ----------
+   O CSV traz 12 colunas numéricas (a..l) e NÃO traz rótulos nas linhas; o mapeamento das linhas é posicional.
+   Linhas (sem Legislativo): I, PODER EXECUTIVO, <22 órgãos do Executivo>, II, PODER EXECUTIVO (intra), <1 órgão intra>, TOTAL (III).
+   Com Legislativo (+2 linhas): ... órgãos, PODER LEGISLATIVO, Câmara Municipal, II, ...
+   Os órgãos individuais (e o órgão intra) não existem no JSON modelo e por isso não são exportados.
+   {ex1} = exercício - 1. Colunas: [nº da coluna no CSV, nome da coluna, código (não intra), código (intra)] */
+const COLS = [
+ [0,"Em Exercícios Anteriores (a)","RestosAPagarProcessadosENaoProcessadosLiquidadosInscritosEmExerciciosAnteriores","RestosAPagarProcessadosENaoProcessadosLiquidadosInscritosEmExerciciosAnterioresIntra"],
+ [1,"Em 31 de dezembro de {ex1} (b)","RestosAPagarProcessadosENaoProcessadosLiquidadosInscritosEmExercicioAnterior","RestosAPagarProcessadosENaoProcessadosLiquidadosInscritosEmExercicioAnteriorIntra"],
+ [2,"Pagos (c)","RestosAPagarProcessadosENaoProcessadosLiquidadosPagos","RestosAPagarProcessadosENaoProcessadosLiquidadosPagosIntra"],
+ [3,"Cancelados (d)","RestosAPagarProcessadosENaoProcessadosLiquidadosCancelados","RestosAPagarProcessadosENaoProcessadosLiquidadosCanceladosIntra"],
+ [4,"Saldo e = (a+ b) - (c + d)","RestosAPagarProcessadosENaoProcessadosLiquidadosAPagar","RestosAPagarProcessadosENaoProcessadosLiquidadosAPagarIntra"],
+ [5,"Em Exercícios Anteriores (f)","RestosAPagarNaoProcessadosInscritosEmExerciciosAnteriores","RestosAPagarNaoProcessadosInscritosEmExerciciosAnterioresIntra"],
+ [6,"Em 31 de dezembro de {ex1} (g)","RestosAPagarNaoProcessadosInscritosEmExercicioAnterior","RestosAPagarNaoProcessadosInscritosEmExercicioAnteriorIntra"],
+ [7,"Liquidados (h)","RestosAPagarNaoProcessadosLiquidados","RestosAPagarNaoProcessadosLiquidadosIntra"],
+ [8,"Pagos (i)","RestosAPagarNaoProcessadosPagos","RestosAPagarNaoProcessadosPagosIntra"],
+ [9,"Cancelados (j)","RestosAPagarNaoProcessadosCancelados","RestosAPagarNaoProcessadosCanceladosIntra"],
+ [10,"Saldo k = (f + g) - (i + j)","RestosAPagarNaoProcessadosAPagar","RestosAPagarNaoProcessadosAPagarIntra"],
+ [11,"Saldo Total L = (e + k)","SaldoTotal","SaldoTotalIntra"]
+];
+const C_I='RESTOS A PAGAR (EXCETO INTRA-ORÇAMENTÁRIOS) (I)', C_II='RESTOS A PAGAR (INTRA-ORÇAMENTÁRIOS) (II)', C_III='TOTAL (III) = (I + II)';
+/* índices das linhas numéricas do CSV por layout (nº de linhas → posições) */
+const LAYOUTS = {
+  28:{I:0,PE:1,PL:null,CM:null,II:24,PEI:25,TOT:27},
+  30:{I:0,PE:1,PL:24,CM:25,II:26,PEI:27,TOT:29}
+};
+
+/* ---------- Utilitários ---------- */
+function decode(buf){
+  try{ return new TextDecoder('utf-8',{fatal:true}).decode(buf); }
+  catch(e){ return new TextDecoder('windows-1252').decode(buf); }
+}
+/* número brasileiro; valores entre parênteses são negativos (mantém o sinal, como no JSON modelo) */
+const NUM=/^\(?-?\d{1,3}(\.\d{3})*(,\d+)?\)?$|^\(?-?\d+(,\d+)?\)?$/;
+function parseNum(s){
+  s=s.trim();
+  const neg=/^\(.*\)$/.test(s)||s.startsWith('-');
+  const v=Number(s.replace(/[()\-]/g,'').replace(/\./g,'').replace(',','.'));
+  return neg?-v:v;
+}
+/* células da linha se TODAS forem numéricas (ou "-"); senão null. Aceita linhas com um único valor. */
+function numRow(line){
+  const cells=line.split(';').map(c=>c.replace(/"/g,'').trim());
+  while(cells.length&&cells[cells.length-1]==='') cells.pop();
+  if(cells.length<1) return null;
+  return cells.every(c=>NUM.test(c)||c==='-')?cells:null;
+}
+
+/* ---------- Conversão ---------- */
+function convert(csvText, meta){
+  const txt=csvText.replace(/^\uFEFF/,''), warns=[];
+  const lines=txt.split(/\r?\n/);
+
+  // 1) exercício: o CSV traz "Em 31 de Dezembro de AAAA" (exercício anterior) → exercício = AAAA + 1
+  const mEx=txt.match(/Dezembro de\s+(\d{4})/i);
+  let exercicio;
+  if(mEx) exercicio=+mEx[1]+1;
+  else{ exercicio=+meta.exercicio; warns.push(`Não encontrei "Em 31 de Dezembro de AAAA" no CSV; usei o exercício do campo de metadados (${exercicio}). Confira.`); }
+  if(!exercicio) throw new Error('Exercício não informado.');
+
+  // 2) período: este demonstrativo NÃO informa o bimestre no CSV → campo de metadados
+  const periodo=+meta.periodo;
+  if(!periodo) throw new Error('Informe o período (bimestre) nos metadados: o CSV deste anexo não traz essa informação.');
+  warns.push(`O CSV não informa o bimestre; usei o período do campo de metadados (${periodo}º bimestre) e o exercício ${exercicio} (ano do cabeçalho + 1). Confira antes de enviar.`);
+
+  // 3) linhas numéricas consecutivas, com 12 colunas
+  const rows=[]; lines.forEach(l=>{ const r=numRow(l); if(r&&r.length>=12) rows.push(r); });
+  const L=LAYOUTS[rows.length];
+  if(!L) throw new Error(`Esperava 28 linhas (sem Poder Legislativo) ou 30 (com Poder Legislativo e Câmara) e encontrei ${rows.length}; o número de órgãos mudou e o mapeamento posicional não pode ser aplicado.`);
+
+  const base={exercicio,demonstrativo:meta.demonstrativo,periodo,periodicidade:meta.periodicidade,instituicao:meta.instituicao,cod_ibge:meta.cod_ibge,
+    uf:meta.uf,populacao:meta.populacao,anexo:meta.anexo,esfera:meta.esfera,rotulo:meta.rotulo};
+  const val=(ri,ci)=>{ const raw=(rows[ri][ci]||'').trim(); return (raw&&NUM.test(raw))?parseNum(raw):0; };
+
+  // conferência: TOTAL (III) = (I) + (II) em todas as colunas
+  COLS.forEach(([ci,nome])=>{ const d=val(L.I,ci)+val(L.II,ci)-val(L.TOT,ci);
+    if(Math.abs(d)>0.005) warns.push(`Conferência: na coluna "${nome.replace('{ex1}',exercicio-1)}" TOTAL (III) difere de (I)+(II) em ${d.toFixed(2)}.`); });
+
+  const items=[];
+  const push=(col,cod,conta,v)=>{ if(v!==0) items.push({...base,coluna:col,cod_conta:cod,conta,valor:v}); };
+  // não intra: por coluna → I, Executivo, Legislativo, Câmara, II, TOTAL
+  COLS.forEach(([ci,nome,cod])=>{ const col=nome.replace('{ex1}',exercicio-1);
+    push(col,cod,C_I,val(L.I,ci)); push(col,cod,'PODER EXECUTIVO',val(L.PE,ci));
+    if(L.PL!==null){ push(col,cod,'PODER LEGISLATIVO',val(L.PL,ci)); push(col,cod,'Câmara Municipal',val(L.CM,ci)); }
+    push(col,cod,C_II,val(L.II,ci)); push(col,cod,C_III,val(L.TOT,ci)); });
+  // intra: por coluna → II, Executivo
+  COLS.forEach(([ci,nome,,codI])=>{ const col=nome.replace('{ex1}',exercicio-1);
+    push(col,codI,C_II,val(L.II,ci)); push(col,codI,'PODER EXECUTIVO',val(L.PEI,ci)); });
+
+  const q=`an_exercicio=${exercicio}&nr_periodo=${periodo}&co_tipo_demonstrativo=${meta.demonstrativo}&no_anexo=${encodeURIComponent(meta.anexo).replace(/%20/g,'+')}&co_esfera=${meta.esfera}&id_ente=${meta.cod_ibge}`;
+  const href=`${BASE_URL}/tt/rreo?${q}`;
+  const json={items,hasMore:false,limit:5000,offset:0,count:items.length,
+    links:[{rel:'self',href},{rel:'describedby',href:`${BASE_URL}/metadata-catalog/tt/item`},{rel:'first',href}]};
+  return {json,warns,exercicio,periodo};
+}
+
+/* ---------- Interface ---------- */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const metaDefs=[['instituicao','Instituição','text'],['cod_ibge','Cód. IBGE','number'],['uf','UF','text'],['populacao','População','number'],['anexo','Anexo','text'],['esfera','Esfera','text'],['periodicidade','Periodicidade','text'],['exercicio','Exercício (se não vier no CSV)','number'],['periodo','Período / bimestre (não vem no CSV)','number']];
+$('meta').innerHTML=metaDefs.map(([k,l,t])=>`<div><label class="field-label">${l}</label><input type="${t}" data-k="${k}" value="${META[k]}"></div>`).join('');
+const readMeta=()=>{const m={...META}; document.querySelectorAll('[data-k]').forEach(i=>m[i.dataset.k]=i.type==='number'?+i.value:i.value); return m;};
+
+let lastBlob=null,lastName='rreo_anexo_7.json';
+function download(){ if(!lastBlob) return; const a=document.createElement('a'); a.href=URL.createObjectURL(lastBlob); a.download=lastName; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
+
+async function handle(file){
+  $('errBox').hidden=true; $('result').hidden=true;
+  try{
+    const txt=decode(await file.arrayBuffer());
+    const r=convert(txt,readMeta());
+    lastBlob=new Blob([JSON.stringify(r.json)],{type:'application/json'});
+    lastName='rreo_anexo_7.json';
+    $('summary').innerHTML=`<dt>Arquivo:</dt><dd>${esc(file.name)}</dd><dt>Exercício:</dt><dd>${r.exercicio}</dd><dt>Período:</dt><dd>${r.periodo}º bimestre</dd><dt>Itens gerados:</dt><dd>${r.json.count}</dd>`;
+    $('warns').innerHTML=r.warns.map(w=>`<li>${esc(w)}</li>`).join(''); $('warnBox').hidden=!r.warns.length;
+    $('result').hidden=false; download();
+  }catch(e){ $('errMsg').textContent='Erro ao processar o arquivo: '+e.message; $('errBox').hidden=false; }
+}
+
+$('file').addEventListener('change',e=>{ if(e.target.files[0]) handle(e.target.files[0]); e.target.value=''; });
+$('again').addEventListener('click',download);
+const d=$('drop');
+['dragenter','dragover'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.add('over');}));
+['dragleave','drop'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.remove('over');}));
+d.addEventListener('drop',e=>{ if(e.dataTransfer.files[0]) handle(e.dataTransfer.files[0]); });
+</script>
+
+</body>
+</html>

@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Conversor RREO Anexo 6 · CSV → JSON</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f6f9;
+            color: #333;
+            margin: 0;
+            padding: 40px 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .container {
+            background-color: #ffffff;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            max-width: 650px;
+            width: 100%;
+            text-align: center;
+        }
+        h1 { color: #1155cc; margin-top: 0; margin-bottom: 5px; font-size: 24px; }
+        .sub { color: #666; font-size: 14px; margin-top: 0; margin-bottom: 25px; line-height: 1.5; }
+        .file-input-wrapper { margin: 25px 0 15px 0; }
+        input[type="file"] { display: none; }
+        .btn-upload {
+            background-color: #1155cc; color: white; padding: 14px 28px; border-radius: 5px;
+            cursor: pointer; font-weight: bold; font-size: 15px;
+            transition: background 0.2s, border-color 0.2s; display: inline-block;
+            box-shadow: 0 2px 5px rgba(17, 85, 204, 0.3); border: 2px dashed transparent;
+        }
+        .btn-upload:hover { background-color: #0b3c94; }
+        .btn-upload.over { background-color: #0b3c94; border-color: #ffffff; }
+        .btn-action {
+            background-color: #1155cc; color: white; padding: 10px 20px; border-radius: 5px;
+            border: none; cursor: pointer; font-weight: bold; font-size: 14px; margin-top: 15px;
+            transition: background 0.2s; box-shadow: 0 2px 5px rgba(17, 85, 204, 0.3);
+        }
+        .btn-action:hover { background-color: #0b3c94; }
+        .card {
+            background-color: #f8f9fa; border: 1px solid #e0e0e0; border-radius: 6px;
+            padding: 18px; margin-top: 20px; text-align: left;
+        }
+        details summary { cursor: pointer; color: #1155cc; font-weight: bold; font-size: 14px; user-select: none; }
+        .meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 15px; }
+        label.field-label { display: block; font-size: 12px; color: #666; margin-bottom: 4px; font-weight: 600; }
+        input[type="text"], input[type="number"] {
+            width: 100%; font: inherit; font-size: 13px; padding: 8px; border: 1px solid #ccc;
+            border-radius: 4px; background: #fff; color: #333; box-sizing: border-box;
+        }
+        input[type="text"]:focus, input[type="number"]:focus { outline: none; border-color: #1155cc; }
+        dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; margin: 0; font-size: 14px; }
+        dt { color: #666; font-weight: 600; }
+        dd { margin: 0; color: #333; word-break: break-word; }
+        .box-success { background-color: #d1e7dd; color: #0f5132; padding: 15px; border-radius: 6px; margin-top: 20px; text-align: left; }
+        .box-warn {
+            background-color: #fff3cd; color: #664d03; border: 1px solid #ffecb5;
+            padding: 15px; border-radius: 6px; margin-top: 15px; text-align: left;
+        }
+        .box-warn ul { margin: 5px 0 0 0; padding-left: 20px; font-size: 13px; }
+        .box-err {
+            background-color: #f8d7da; color: #842029; padding: 15px; border-radius: 6px;
+            margin-top: 20px; font-weight: bold; font-size: 14px; text-align: left;
+        }
+        [hidden] { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Conversor RREO Anexo 6</h1>
+    <p class="sub">Resultados Primário e Nominal (RREO) → estrutura Siconfi (JSON)<br>Selecione ou arraste o arquivo CSV original do demonstrativo.</p>
+
+    <div class="file-input-wrapper">
+        <label id="drop" for="file" class="btn-upload">
+            <strong>Selecionar e Converter CSV para JSON</strong>
+        </label>
+        <input type="file" id="file" accept=".csv,text/csv">
+    </div>
+
+    <details class="card">
+        <summary>Metadados do ente (editáveis)</summary>
+        <div class="meta" id="meta"></div>
+    </details>
+
+    <div id="result" hidden>
+        <div class="box-success">
+            <h2 style="margin: 0 0 10px 0; font-size: 16px; color: #0f5132;">Sucesso! O arquivo JSON foi gerado e baixado.</h2>
+            <dl id="summary"></dl>
+            <button id="again" class="btn-action">Baixar JSON novamente</button>
+        </div>
+
+        <div class="box-warn" id="warnBox" hidden>
+            <strong>Avisos durante o processamento:</strong>
+            <ul id="warns"></ul>
+        </div>
+    </div>
+
+    <div class="box-err" id="errBox" hidden>
+        <span id="errMsg"></span>
+    </div>
+</div>
+
+<script>
+/* ---------- Metadados fixos (copiados do JSON modelo) ---------- */
+const META = {
+  demonstrativo:'RREO', periodicidade:'B', instituicao:'Prefeitura Municipal de Campo Largo - PR', cod_ibge:4104204,
+  uf:'PR', populacao:144504, anexo:'RREO-Anexo 06', esfera:'M', rotulo:'Padrão', exercicio:2026
+};
+const BASE_URL = 'https://host-5hrds-scan.prosubnet.vcndados.oraclevcn.com/ords/cdwhprd/siconfi';
+
+/* ---------- Tabelas do demonstrativo, na ordem em que aparecem no CSV ----------
+   Cada tabela é um bloco de linhas numéricas consecutivas; o CSV não traz rótulos, então o mapeamento é posicional.
+   cod = null → linha sem código no JSON modelo (zero é omitido; se tiver valor, o conversor avisa).
+   {ex} = exercício, {ex1} = exercício - 1 (nomes de coluna que dependem do ano).
+   Linha com 3º elemento = colunas próprias dessa linha. */
+const BLOCKS = [
+ { nome:"Receitas primárias", cols:["PREVISÃO ATUALIZADA", "RECEITAS REALIZADAS (a)"], rows:[
+   ["ReceitasCorrentesExcetoFontesRPPS", "RECEITAS CORRENTES (EXCETO FONTES RPPS) (I)"],
+   ["RREO6ReceitasTributarias", "Impostos, Taxas e Contribuições de Melhoria"],
+   ["RREO6IPTU", "IPTU"],
+   ["RREO6ISS", "ISS"],
+   ["RREO6ITBI", "ITBI"],
+   ["RREO6IRRF", "IRRF"],
+   ["RREO6OutrasReceitasTributarias", "Outros Impostos, Taxas e Contribuições de Melhoria"],
+   ["RREO6ReceitasDeContribuicoes", "Contribuições"],
+   ["RREO6ReceitaPatrimonial", "Receita Patrimonial"],
+   ["RREO6AplicacoesFinanceiras", "Aplicações Financeiras (II)"],
+   ["OutrasReceitasPatrimoniais", "Outras Receitas Patrimoniais"],
+   ["RREO6TransferenciasCorrentes", "Transferências Correntes"],
+   ["RREO6CotaParteDoFPM", "Cota-Parte do FPM"],
+   ["RREO6CotaParteDoICMS", "Cota-Parte do ICMS"],
+   ["RREO6CotaParteDoIPVA", "Cota-Parte do IPVA"],
+   ["CotaParteDoITR", "Cota-Parte do ITR"],
+   ["TransferenciasDaLCn611989", "Transferências da LC nº 61/1989"],
+   ["TransferenciasDoFUNDEB", "Transferências do FUNDEB"],
+   ["RREO6OutrasTransferenciasCorrentes", "Outras Transferências Correntes"],
+   ["RREO6DemaisReceitasCorrentes", "Demais Receitas Correntes"],
+   ["OutrasReceitasFinanceiras", "Outras Receitas Financeiras (III)"],
+   ["RREO6DiversasReceitasCorrentes", "Receitas Correntes Restantes"],
+   ["ReceitasPrimariasCorrentesExcetoFontesRPPS", "RECEITAS PRIMÁRIAS CORRENTES (EXCETO FONTES RPPS) (IV) = (I - (II + III))"],
+   ["ReceitasPrimariasCorrentesComFontesRPPS", "RECEITAS PRIMÁRIAS CORRENTES (COM FONTES RPPS) (V)"],
+   ["ReceitasNaoPrimariasCorrentesComFontesRPPS", "RECEITAS NÃO PRIMÁRIAS CORRENTES (COM FONTES RPPS) (VI)"],
+   ["ReceitasDeCapitalExcetoFontesRPPS", "RECEITAS DE CAPITAL (EXCETO FONTES RPPS) (VII)"],
+   ["RREO6OperacoesDeCredito", "Operações de Crédito (VIII)"],
+   [null, "IX - Amortização de Empréstimos (zero no modelo)"],
+   ["RREO6AlienacaoDeBens", "Alienação de Bens"],
+   [null, "Alienação de Bens - linha 35 do bloco (zero no modelo)"],
+   [null, "Alienação de Bens - linha 36 do bloco (zero no modelo)"],
+   ["OutrasAlienacoesDeBens", "Outras Alienações de Bens"],
+   ["RREO6TransferenciasDeCapital", "Transferências de Capital"],
+   ["RREO6ConveniosCapital", "Convênios"],
+   ["RREO6OutrasTransferenciasDeCapital", "Outras Transferências de Capital"],
+   ["RREO6OutrasReceitasDeCapital", "Outras Receitas de Capital"],
+   [null, "Outras Receitas de Capital - linha 42 do bloco (zero no modelo)"],
+   ["OutrasReceitasDeCapitalPrimarias", "Outras Receitas de Capital Primárias"],
+   ["ReceitasPrimariasDeCapitalExcetoFontesRPPS", "RECEITAS PRIMÁRIAS DE CAPITAL (EXCETO FONTES RPPS) (XIII) = (VII - (VIII + IX + X + XI + XII))"],
+   [null, "Linha 40 do bloco (zero no modelo)"],
+   [null, "Linha 41 do bloco (zero no modelo)"],
+   ["RREO6TotalReceitaPrimaria", "RECEITA PRIMÁRIA TOTAL (XVI) = (IV + V + XIII + XIV)"],
+   ["ReceitaPrimariaTotalExcetoFontesRPPS", "RECEITA PRIMÁRIA TOTAL (EXCETO FONTES RPPS) (XVII) = (IV + XIII)"]
+ ]},
+ { nome:"Despesas primárias e resultado primário acima da linha", cols:["DOTAÇÃO ATUALIZADA", "DESPESAS EMPENHADAS", "DESPESAS LIQUIDADAS", "DESPESAS PAGAS (a)", "RESTOS A PAGAR PROCESSADOS PAGOS (b)", "LIQUIDADOS", "PAGOS (c)"], rows:[
+   ["DespesasCorrentesExcetoFontesRPPS", "DESPESAS CORRENTES (EXCETO FONTES RPPS) (XVIII)"],
+   ["RREO6PessoalEEncargosSociais", "Pessoal e Encargos Sociais"],
+   ["RREO6JurosEEncargosDaDivida", "Juros e Encargos da Dívida (XIX)"],
+   ["RREO6OutrasDespesasCorrentes", "Outras Despesas Correntes"],
+   [null, "Linha 5 do bloco (sem código no modelo)"],
+   [null, "Linha 6 do bloco (sem código no modelo)"],
+   ["DespesasPrimariasCorrentesExcetoFontesRPPS", "DESPESAS PRIMÁRIAS CORRENTES (EXCETO FONTES RPPS) (XX) = (XVIII - XIX)"],
+   ["DespesasPrimariasCorrentesComFontesRPPS", "DESPESAS PRIMÁRIAS CORRENTES (COM FONTES RPPS) (XXI)"],
+   [null, "Linha 9 do bloco (sem código no modelo)"],
+   ["DespesasDeCapitalExcetoFontesRPPS", "DESPESAS DE CAPITAL (EXCETO FONTES RPPS) (XXIII)"],
+   ["RREO6Investimentos", "Investimentos"],
+   ["RREO6InversoesFinanceiras", "Inversões Financeiras"],
+   ["RREO6DemaisInversoesFinanceiras", "Demais Inversões Financeiras"],
+   [null, "Linha 14 do bloco (sem código no modelo)"],
+   [null, "Linha 15 do bloco (sem código no modelo)"],
+   [null, "Linha 16 do bloco (sem código no modelo)"],
+   ["RREO6AmortizacaoDaDivida", "Amortização da Dívida (XXVII)"],
+   ["DespesasPrimariasDeCapitalExcetoFontesRPPS", "DESPESAS PRIMÁRIAS DE CAPITAL (EXCETO FONTES RPPS) (XXVIII) = (XXIII - (XXIV + XXV + XXVI + XXVII))"],
+   ["RREO6ReservaDeContingencia", "RESERVA DE CONTINGÊNCIA (XXIX)"],
+   ["DespesasPrimariasDeCapitalComFontesRPPS", "DESPESAS PRIMÁRIAS DE CAPITAL (COM FONTES RPPS) (XXX)"],
+   [null, "Linha 21 do bloco (sem código no modelo)"],
+   ["RREO6TotalDespesaPrimaria", "DESPESA PRIMÁRIA TOTAL (XXXII) = (XX + XXI + XXVIII + XXIX + XXX)"],
+   ["DespesaPrimariaTotalExcetoFontesRPPS", "DESPESA PRIMÁRIA TOTAL (EXCETO FONTES RPPS) (XXXIII) = (XX + XXVIII + XXIX)"],
+   ["ResultadoPrimarioComRPPSAcimaDaLinha", "RESULTADO PRIMÁRIO (COM RPPS) - Acima da Linha (XXXIV) = (XVIa - (XXXIIa +XXXIIb + XXXIIc))", ["VALOR"]],
+   ["ResultadoPrimarioSemRPPSAcimaDaLinha", "RESULTADO PRIMÁRIO (SEM RPPS) - Acima da Linha (XXXV) = (XVIIa - (XXXIIIa +XXXIIIb + XXXIIIc))", ["VALOR"]]
+ ]},
+ { nome:"Meta de resultado primário", cols:["VALOR CORRENTE"], rows:[
+   ["RREO6MetaDeResultadoPrimarioFixadaNoAnexoDeMetasFiscaisDaLDOParaOExercicioDeReferencia", "Meta fixada no Anexo de Metas Fiscais da LDO para o exercício de referência"]
+ ]},
+ { nome:"Juros nominais e resultado nominal acima da linha", cols:["VALOR INCORRIDO"], rows:[
+   ["JurosEncargosEVariacoesMonetariasAtivosExcetoRPPS", "Juros, Encargos e Variações Monetárias Ativos (Exceto RPPS) (XXXVI)", ["VALOR INCORRIDO"]],
+   ["JurosEncargosEVariacoesMonetariasPassivosExcetoRPPS", "Juros, Encargos e Variações Monetárias Passivos (Exceto RPPS) (XXXVII)", ["VALOR INCORRIDO"]],
+   ["ResultadoNominalAcimaDaLinhaSemRPPS", "RESULTADO NOMINAL (SEM RPPS) - Acima da Linha (XXXVIII) = XXXV + (XXXVI - XXXVII)", ["VALOR"]]
+ ]},
+ { nome:"Meta de resultado nominal", cols:["VALOR CORRENTE"], rows:[
+   ["MetaDeResultadoNominalFixadaNoAnexoDeMetasFiscaisDaLDOParaOExercicioDeReferencia", "Meta fixada no Anexo de Metas Fiscais da LDO para o exercício de referência"]
+ ]},
+ { nome:"Cálculo do resultado nominal (abaixo da linha)", cols:["Em 31/12/{ex1} (a)", "Até o Bimestre {ex} (b)"], rows:[
+   ["DividaConsolidada", "DÍVIDA CONSOLIDADA (XXXIX)"],
+   ["DeducoesDaDividaConsolidada", "DEDUÇÕES (XL)"],
+   ["RREO5DisponibilidadeDeCaixa", "Disponibilidade de Caixa"],
+   ["DisponibilidadeDeCaixaBruta", "Disponibilidade de Caixa Bruta"],
+   ["RestosAPagarProcessadosExcetoPrecatorios", "(-) Restos a Pagar Processados (XLI)"],
+   ["DepositosRestituiveisEValoresVinculados", "(-) Depósitos Restituíveis e Valores Vinculados"],
+   ["DemaisHaveresFinanceiros", "Demais Haveres Financeiros"],
+   ["DividaConsolidadaLiquida", "DÍVIDA CONSOLIDADA LÍQUIDA (XLII) = (XXXIX - XL)"],
+   ["ResultadoNominalAbaixoDaLinhaSemRPPS", "RESULTADO NOMINAL (SEM RPPS) - Abaixo da Linha (XLIII) = (XLIIa - XLIIb)", ["VALOR"]]
+ ]},
+ { nome:"Ajuste metodológico", cols:["VALOR"], rows:[
+   ["VariacaoSaldoRPP", "VARIAÇÃO DO SALDO DE RPP (XLIV) = (XLIb - XLIa)"],
+   [null, "Ajuste - linha 2 do bloco (sem código no modelo)"],
+   [null, "Ajuste - linha 3 do bloco (sem código no modelo)"],
+   [null, "Ajuste - linha 4 do bloco (sem código no modelo)"],
+   [null, "Ajuste - linha 5 do bloco (sem código no modelo)"],
+   [null, "Ajuste - linha 6 do bloco (sem código no modelo)"],
+   ["ResultadoNominalAbaixoDaLinhaSemRPPSAjustado", "RESULTADO NOMINAL (SEM RPPS) AJUSTADO - Abaixo da Linha (L) = (XLIII + (XLIV - XLV - XLVI + XLVII + XLVIII) +/- (XLIX))"],
+   ["ResultadoPrimarioAbaixoDaLinhaSemRPPS", "RESULTADO PRIMÁRIO (SEM RPPS) - Abaixo da Linha (LI) = (L) - (XXXVI - XXXVII)"]
+ ]},
+ { nome:"Informações adicionais", cols:["PREVISÃO ORÇAMENTÁRIA"], rows:[
+   ["RREO6SaldoDeExerciciosAnteriores", "SALDO DE EXERCÍCIOS ANTERIORES"],
+   ["SuperavitFinanceiro", "Superávit Financeiro Utilizado para Abertura e Reabertura de Créditos Adicionais"],
+   [null, "Informações adicionais - linha 3 (sem código no modelo)"],
+   [null, "Informações adicionais - linha 4 (sem código no modelo)"]
+ ]}
+];
+const ORDEM = ["ReceitasCorrentesExcetoFontesRPPS", "RREO6ReceitasTributarias", "RREO6IPTU", "RREO6ISS", "RREO6ITBI", "RREO6IRRF", "RREO6OutrasReceitasTributarias", "RREO6ReceitasDeContribuicoes", "RREO6ReceitaPatrimonial", "RREO6AplicacoesFinanceiras", "OutrasReceitasPatrimoniais", "RREO6TransferenciasCorrentes", "RREO6CotaParteDoFPM", "RREO6CotaParteDoICMS", "RREO6CotaParteDoIPVA", "CotaParteDoITR", "TransferenciasDaLCn611989", "TransferenciasDoFUNDEB", "RREO6OutrasTransferenciasCorrentes", "RREO6DemaisReceitasCorrentes", "OutrasReceitasFinanceiras", "RREO6DiversasReceitasCorrentes", "ReceitasPrimariasCorrentesExcetoFontesRPPS", "ReceitasPrimariasCorrentesComFontesRPPS", "ReceitasNaoPrimariasCorrentesComFontesRPPS", "ReceitasDeCapitalExcetoFontesRPPS", "RREO6OperacoesDeCredito", "RREO6AlienacaoDeBens", "OutrasAlienacoesDeBens", "RREO6TransferenciasDeCapital", "RREO6ConveniosCapital", "RREO6OutrasTransferenciasDeCapital", "RREO6OutrasReceitasDeCapital", "OutrasReceitasDeCapitalPrimarias", "ReceitasPrimariasDeCapitalExcetoFontesRPPS", "RREO6TotalReceitaPrimaria", "ReceitaPrimariaTotalExcetoFontesRPPS", "DespesasCorrentesExcetoFontesRPPS", "RREO6PessoalEEncargosSociais", "RREO6JurosEEncargosDaDivida", "RREO6OutrasDespesasCorrentes", "DespesasPrimariasCorrentesExcetoFontesRPPS", "DespesasPrimariasCorrentesComFontesRPPS", "DespesasDeCapitalExcetoFontesRPPS", "RREO6Investimentos", "RREO6InversoesFinanceiras", "RREO6DemaisInversoesFinanceiras", "RREO6AmortizacaoDaDivida", "DespesasPrimariasDeCapitalExcetoFontesRPPS", "RREO6ReservaDeContingencia", "DespesasPrimariasDeCapitalComFontesRPPS", "RREO6TotalDespesaPrimaria", "DespesaPrimariaTotalExcetoFontesRPPS", "ResultadoPrimarioComRPPSAcimaDaLinha", "ResultadoPrimarioSemRPPSAcimaDaLinha", "RREO6MetaDeResultadoPrimarioFixadaNoAnexoDeMetasFiscaisDaLDOParaOExercicioDeReferencia", "JurosEncargosEVariacoesMonetariasAtivosExcetoRPPS", "JurosEncargosEVariacoesMonetariasPassivosExcetoRPPS", "ResultadoNominalAcimaDaLinhaSemRPPS", "DividaConsolidada", "DeducoesDaDividaConsolidada", "RREO5DisponibilidadeDeCaixa", "DisponibilidadeDeCaixaBruta", "RestosAPagarProcessadosExcetoPrecatorios", "DepositosRestituiveisEValoresVinculados", "DemaisHaveresFinanceiros", "DividaConsolidadaLiquida", "ResultadoNominalAbaixoDaLinhaSemRPPS", "MetaDeResultadoNominalFixadaNoAnexoDeMetasFiscaisDaLDOParaOExercicioDeReferencia", "VariacaoSaldoRPP", "ResultadoNominalAbaixoDaLinhaSemRPPSAjustado", "ResultadoPrimarioAbaixoDaLinhaSemRPPS", "RREO6SaldoDeExerciciosAnteriores", "SuperavitFinanceiro"];
+
+/* ---------- Utilitários ---------- */
+function decode(buf){
+  try{ return new TextDecoder('utf-8',{fatal:true}).decode(buf); }
+  catch(e){ return new TextDecoder('windows-1252').decode(buf); }
+}
+/* número brasileiro; valores entre parênteses são negativos (mantém o sinal, como no JSON modelo) */
+const NUM=/^\(?-?\d{1,3}(\.\d{3})*(,\d+)?\)?$|^\(?-?\d+(,\d+)?\)?$/;
+function parseNum(s){
+  s=s.trim();
+  const neg=/^\(.*\)$/.test(s)||s.startsWith('-');
+  const v=Number(s.replace(/[()\-]/g,'').replace(/\./g,'').replace(',','.'));
+  return neg?-v:v;
+}
+/* células da linha se TODAS forem numéricas (ou "-"); senão null. Aceita linhas com um único valor. */
+function numRow(line){
+  const cells=line.split(';').map(c=>c.replace(/"/g,'').trim());
+  while(cells.length&&cells[cells.length-1]==='') cells.pop();
+  if(cells.length<1) return null;
+  return cells.every(c=>NUM.test(c)||c==='-')?cells:null;
+}
+
+/* ---------- Conversão ---------- */
+function convert(csvText, meta){
+  const txt=csvText.replace(/^\uFEFF/,''), warns=[];
+  const lines=txt.split(/\r?\n/);
+
+  // 1) exercício: do CSV, se houver; senão, do campo de metadados
+  const mEx=txt.match(/Bimestre\s*\/\s*(\d{4})/i);
+  let exercicio;
+  if(mEx) exercicio=+mEx[1];
+  else{ exercicio=+meta.exercicio; warns.push(`O CSV não informa o exercício (esperava "Até 5º Bimestre/AAAA"); usei o valor do campo de metadados (${exercicio}). Confira.`); }
+  if(!exercicio) throw new Error('Exercício não informado.');
+
+  // 2) período: vem do cabeçalho "Até 5º Bimestre"
+  const mP=txt.match(/At.\s+(\d)\S{0,2}\s*Bimestre/i);
+  if(!mP) throw new Error('Não encontrei o bimestre no cabeçalho (ex.: "Até 5º Bimestre").');
+  const periodo=+mP[1];
+
+  // 3) tabelas = sequências de linhas numéricas consecutivas
+  const runs=[]; let cur=[];
+  lines.forEach(l=>{ const r=numRow(l); if(r) cur.push(r); else if(cur.length){ runs.push(cur); cur=[]; } });
+  if(cur.length) runs.push(cur);
+  if(runs.length!==BLOCKS.length) throw new Error(`Esperava ${BLOCKS.length} tabelas numéricas no CSV e encontrei ${runs.length}; o layout do demonstrativo mudou e o mapeamento não pode ser aplicado.`);
+
+  const base={exercicio,demonstrativo:meta.demonstrativo,periodo,periodicidade:meta.periodicidade,instituicao:meta.instituicao,cod_ibge:meta.cod_ibge,
+    uf:meta.uf,populacao:meta.populacao,anexo:meta.anexo,esfera:meta.esfera,rotulo:meta.rotulo};
+  const items=[];
+
+  const rep=s=>s.replace('{ex1}',exercicio-1).replace('{ex}',exercicio);
+  BLOCKS.forEach((blk,bi)=>{
+    const rows=runs[bi];
+    if(rows.length!==blk.rows.length) warns.push(`Esperava ${blk.rows.length} linhas na tabela "${blk.nome}" e encontrei ${rows.length}; o mapeamento posicional pode estar errado.`);
+    let lastO=-1;
+    rows.slice(0,blk.rows.length).forEach((r,ri)=>{
+      const [cod,conta,own]=blk.rows[ri], semCod=[], cols=(own||blk.cols).map(rep);
+      const o=cod?ORDEM.indexOf(cod):lastO+0.5; if(cod) lastO=o;
+      cols.forEach((col,ci)=>{
+        const raw=(r[ci]||'').trim(); if(!raw||!NUM.test(raw)) return;
+        const v=parseNum(raw); if(v===0) return;
+        if(!cod) semCod.push(`${col} (${raw})`);
+        items.push({o,it:{...base,coluna:col,cod_conta:cod||`LinhaSemCodigo_${bi+1}_${ri+1}`,conta,valor:v}});
+      });
+      if(semCod.length) warns.push(`Tabela "${blk.nome}", linha ${ri+1}, tem valor em ${semCod.join('; ')}, mas não há código no modelo — gravada como "LinhaSemCodigo_${bi+1}_${ri+1}". Informe o cod_conta correto em BLOCKS antes de enviar.`);
+    });
+  });
+  items.sort((x,y)=>x.o-y.o);
+  const itemsOut=items.map(x=>x.it);
+
+  const q=`an_exercicio=${exercicio}&nr_periodo=${periodo}&co_tipo_demonstrativo=${meta.demonstrativo}&no_anexo=${encodeURIComponent(meta.anexo).replace(/%20/g,'+')}&co_esfera=${meta.esfera}&id_ente=${meta.cod_ibge}`;
+  const href=`${BASE_URL}/tt/rreo?${q}`;
+  const json={items:itemsOut,hasMore:false,limit:5000,offset:0,count:itemsOut.length,
+    links:[{rel:'self',href},{rel:'describedby',href:`${BASE_URL}/metadata-catalog/tt/item`},{rel:'first',href}]};
+  return {json,warns,exercicio,periodo};
+}
+
+/* ---------- Interface ---------- */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const metaDefs=[['instituicao','Instituição','text'],['cod_ibge','Cód. IBGE','number'],['uf','UF','text'],['populacao','População','number'],['anexo','Anexo','text'],['esfera','Esfera','text'],['periodicidade','Periodicidade','text'],['exercicio','Exercício (se não vier no CSV)','number']];
+$('meta').innerHTML=metaDefs.map(([k,l,t])=>`<div><label class="field-label">${l}</label><input type="${t}" data-k="${k}" value="${META[k]}"></div>`).join('');
+const readMeta=()=>{const m={...META}; document.querySelectorAll('[data-k]').forEach(i=>m[i.dataset.k]=i.type==='number'?+i.value:i.value); return m;};
+
+let lastBlob=null,lastName='rreo_anexo_6.json';
+function download(){ if(!lastBlob) return; const a=document.createElement('a'); a.href=URL.createObjectURL(lastBlob); a.download=lastName; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
+
+async function handle(file){
+  $('errBox').hidden=true; $('result').hidden=true;
+  try{
+    const txt=decode(await file.arrayBuffer());
+    const r=convert(txt,readMeta());
+    lastBlob=new Blob([JSON.stringify(r.json)],{type:'application/json'});
+    lastName='rreo_anexo_6.json';
+    $('summary').innerHTML=`<dt>Arquivo:</dt><dd>${esc(file.name)}</dd><dt>Exercício:</dt><dd>${r.exercicio}</dd><dt>Período:</dt><dd>${r.periodo}º bimestre</dd><dt>Itens gerados:</dt><dd>${r.json.count}</dd>`;
+    $('warns').innerHTML=r.warns.map(w=>`<li>${esc(w)}</li>`).join(''); $('warnBox').hidden=!r.warns.length;
+    $('result').hidden=false; download();
+  }catch(e){ $('errMsg').textContent='Erro ao processar o arquivo: '+e.message; $('errBox').hidden=false; }
+}
+
+$('file').addEventListener('change',e=>{ if(e.target.files[0]) handle(e.target.files[0]); e.target.value=''; });
+$('again').addEventListener('click',download);
+const d=$('drop');
+['dragenter','dragover'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.add('over');}));
+['dragleave','drop'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.remove('over');}));
+d.addEventListener('drop',e=>{ if(e.dataTransfer.files[0]) handle(e.dataTransfer.files[0]); });
+</script>
+
+</body>
+</html>
