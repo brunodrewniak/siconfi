@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Conversor RREO Anexo 1 · CSV → JSON</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f6f9;
+            color: #333;
+            margin: 0;
+            padding: 40px 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .container {
+            background-color: #ffffff;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            max-width: 650px;
+            width: 100%;
+            text-align: center;
+        }
+        h1 { color: #1155cc; margin-top: 0; margin-bottom: 5px; font-size: 24px; }
+        .sub { color: #666; font-size: 14px; margin-top: 0; margin-bottom: 25px; line-height: 1.5; }
+        .file-input-wrapper { margin: 25px 0 15px 0; }
+        input[type="file"] { display: none; }
+        .btn-upload {
+            background-color: #1155cc; color: white; padding: 14px 28px; border-radius: 5px;
+            cursor: pointer; font-weight: bold; font-size: 15px;
+            transition: background 0.2s, border-color 0.2s; display: inline-block;
+            box-shadow: 0 2px 5px rgba(17, 85, 204, 0.3); border: 2px dashed transparent;
+        }
+        .btn-upload:hover { background-color: #0b3c94; }
+        .btn-upload.over { background-color: #0b3c94; border-color: #ffffff; }
+        .btn-action {
+            background-color: #1155cc; color: white; padding: 10px 20px; border-radius: 5px;
+            border: none; cursor: pointer; font-weight: bold; font-size: 14px; margin-top: 15px;
+            transition: background 0.2s; box-shadow: 0 2px 5px rgba(17, 85, 204, 0.3);
+        }
+        .btn-action:hover { background-color: #0b3c94; }
+        .card {
+            background-color: #f8f9fa; border: 1px solid #e0e0e0; border-radius: 6px;
+            padding: 18px; margin-top: 20px; text-align: left;
+        }
+        details summary { cursor: pointer; color: #1155cc; font-weight: bold; font-size: 14px; user-select: none; }
+        .meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 15px; }
+        label.field-label { display: block; font-size: 12px; color: #666; margin-bottom: 4px; font-weight: 600; }
+        input[type="text"], input[type="number"] {
+            width: 100%; font: inherit; font-size: 13px; padding: 8px; border: 1px solid #ccc;
+            border-radius: 4px; background: #fff; color: #333; box-sizing: border-box;
+        }
+        input[type="text"]:focus, input[type="number"]:focus { outline: none; border-color: #1155cc; }
+        dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; margin: 0; font-size: 14px; }
+        dt { color: #666; font-weight: 600; }
+        dd { margin: 0; color: #333; word-break: break-word; }
+        .box-success { background-color: #d1e7dd; color: #0f5132; padding: 15px; border-radius: 6px; margin-top: 20px; text-align: left; }
+        .box-warn {
+            background-color: #fff3cd; color: #664d03; border: 1px solid #ffecb5;
+            padding: 15px; border-radius: 6px; margin-top: 15px; text-align: left;
+        }
+        .box-warn ul { margin: 5px 0 0 0; padding-left: 20px; font-size: 13px; }
+        .box-err {
+            background-color: #f8d7da; color: #842029; padding: 15px; border-radius: 6px;
+            margin-top: 20px; font-weight: bold; font-size: 14px; text-align: left;
+        }
+        [hidden] { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Conversor RREO Anexo 1</h1>
+    <p class="sub">Balanço Orçamentário (RREO) → estrutura Siconfi (JSON) → estrutura Siconfi (JSON)<br>Selecione ou arraste o arquivo CSV original do demonstrativo.</p>
+
+    <div class="file-input-wrapper">
+        <label id="drop" for="file" class="btn-upload">
+            <strong>Selecionar e Converter CSV para JSON</strong>
+        </label>
+        <input type="file" id="file" accept=".csv,text/csv">
+    </div>
+
+    <details class="card">
+        <summary>Metadados do ente (editáveis)</summary>
+        <div class="meta" id="meta"></div>
+    </details>
+
+    <div id="result" hidden>
+        <div class="box-success">
+            <h2 style="margin: 0 0 10px 0; font-size: 16px; color: #0f5132;">Sucesso! O arquivo JSON foi gerado e baixado.</h2>
+            <dl id="summary"></dl>
+            <button id="again" class="btn-action">Baixar JSON novamente</button>
+        </div>
+
+        <div class="box-warn" id="warnBox" hidden>
+            <strong>Avisos durante o processamento:</strong>
+            <ul id="warns"></ul>
+        </div>
+    </div>
+
+    <div class="box-err" id="errBox" hidden>
+        <span id="errMsg"></span>
+    </div>
+</div>
+
+<script>
+/* ---------- Metadados fixos (copiados do JSON modelo) ---------- */
+const META = {
+  demonstrativo:'RREO', periodicidade:'B', instituicao:'Prefeitura Municipal de Campo Largo - PR', cod_ibge:4104204,
+  uf:'PR', populacao:144504, anexo:'RREO-Anexo 01', esfera:'M', rotulo:'Padrão', exercicio:2026
+};
+const BASE_URL = 'https://host-5hrds-scan.prosubnet.vcndados.oraclevcn.com/ords/cdwhprd/siconfi';
+
+/* ---------- Colunas do CSV, na ordem ---------- */
+const COLS_REC = ["PREVISÃO INICIAL", "PREVISÃO ATUALIZADA (a)", "No Bimestre (b)", "% (b/a)", "Até o Bimestre (c)", "% (c/a)", "SALDO (a-c)"];
+const COLS_DESP = ["DOTAÇÃO INICIAL (d)", "DOTAÇÃO ATUALIZADA (e)", "DESPESAS EMPENHADAS NO BIMESTRE", "DESPESAS EMPENHADAS ATÉ O BIMESTRE (f)", "SALDO (g) = (e-f)", "DESPESAS LIQUIDADAS NO BIMESTRE", "DESPESAS LIQUIDADAS ATÉ O BIMESTRE (h)", "SALDO (i) = (e-h)", "DESPESAS PAGAS ATÉ O BIMESTRE (j)"];
+
+/* ---------- Linhas de cada bloco, na ordem em que aparecem no CSV ----------
+   O CSV não traz rótulos nas linhas numéricas, então o mapeamento é posicional.
+   cod = null → linha sem código no JSON modelo (só zeros no modelo; zero é omitido). */
+const REC = [
+ ["ReceitasExcetoIntraOrcamentarias","RECEITAS (EXCETO INTRA-ORÇAMENTÁRIAS) (I)"],
+ ["ReceitasCorrentes","RECEITAS CORRENTES"],
+ ["ReceitaTributaria","IMPOSTOS, TAXAS E CONTRIBUIÇÕES DE MELHORIA"],
+ ["Impostos","Impostos"],
+ ["Taxas","Taxas"],
+ ["ContribuicaoDeMelhoria","Contribuição de Melhoria"],
+ ["ReceitaDeContribuicoes","CONTRIBUIÇÕES"],
+ ["ContribuicoesSociais","Contribuições Sociais"],
+ [null,"Receitas (linha 9 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 10 do bloco — sem código no modelo)"],
+ ["ContribuicaoDeIluminacaoPublica","Contribuição para o Custeio do Serviço de Iluminação Pública"],
+ ["ReceitaPatrimonial","RECEITA PATRIMONIAL"],
+ ["ReceitasImobiliarias","Exploração do Patrimônio Imobiliário do Estado"],
+ ["ReceitasDeValoresMobiliarios","Valores Mobiliários"],
+ ["ReceitaDeConcessoesEPermissoes","Delegação de Serviços Públicos Mediante Concessão, Permissão, Autorização ou Licença"],
+ [null,"Receitas (linha 16 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 17 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 18 do bloco — sem código no modelo)"],
+ ["OutrasReceitasPatrimoniais","Demais Receitas Patrimoniais"],
+ [null,"Receitas (linha 20 do bloco — sem código no modelo)"],
+ ["ReceitaIndustrial","RECEITA INDUSTRIAL"],
+ ["ReceitaDeServicos","RECEITA DE SERVIÇOS"],
+ ["ServicosAdministrativosEComerciaisGerais","Serviços Administrativos e Comerciais Gerais"],
+ ["ServicosEAtividadesReferentesANavegacaoEAoTransporte","Serviços e Atividades Referentes à Navegação e ao Transporte"],
+ [null,"Receitas (linha 25 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 26 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 27 do bloco — sem código no modelo)"],
+ ["TransferenciasCorrentes","TRANSFERÊNCIAS CORRENTES"],
+ ["TransferenciasCorrentesDaUniaoEDeSuasEntidades","Transferências da União e de suas Entidades"],
+ ["TransferenciasCorrentesDosEstadosEDoDistritoFederalEDeSuasEntidades","Transferências dos Estados e do Distrito Federal e de suas Entidades"],
+ ["TransferenciasCorrentesDosMunicipiosEDeSuasEntidades","Transferências dos Municípios e de suas Entidades"],
+ [null,"Receitas (linha 32 do bloco — sem código no modelo)"],
+ ["TransferenciasCorrentesDeOutrasInstituicoesPublicas","Transferências de Outras Instituições Públicas"],
+ [null,"Receitas (linha 34 do bloco — sem código no modelo)"],
+ ["OutrasTransferenciasCorrentes","Demais Transferências Correntes"],
+ ["OutrasReceitasCorrentes","OUTRAS RECEITAS CORRENTES"],
+ ["MultasEJurosDeMora","Multas Administrativas, Contratuais e Judiciais"],
+ ["IndenizacoesERestituicoes","Indenizações, Restituições e Ressarcimentos"],
+ ["BensDireitosEValoresIncorporadosAoPatrimonioPublico","Bens, Direitos e Valores Incorporados ao Patrimônio Público"],
+ [null,"Receitas (linha 40 do bloco — sem código no modelo)"],
+ ["ReceitasCorrentesDiversas","Demais Receitas Correntes"],
+ ["ReceitasDeCapital","RECEITAS DE CAPITAL"],
+ ["ReceitasDeOperacoesDeCredito","OPERAÇÕES DE CRÉDITO"],
+ ["OperacoesDeCreditoInternas","Operações de Crédito - Mercado Interno"],
+ [null,"Receitas (linha 45 do bloco — sem código no modelo)"],
+ ["AlienacaoDeBens","ALIENAÇÃO DE BENS"],
+ ["AlienacaoDeBensMoveis","Alienação de Bens Móveis"],
+ [null,"Receitas (linha 48 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 49 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 50 do bloco — sem código no modelo)"],
+ ["TransferenciasDeCapital","TRANSFERÊNCIAS DE CAPITAL"],
+ ["TransferenciasDeCapitalDaUniaoEDeSuasEntidades","Transferências da União e de suas Entidades"],
+ ["TransferenciasDeCapitalDosEstadosEDoDistritoFederalEDeSuasEntidades","Transferências dos Estados e do Distrito Federal e de suas Entidades"],
+ [null,"Receitas (linha 54 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 55 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 56 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 57 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 58 do bloco — sem código no modelo)"],
+ ["OutrasReceitasDeCapital","OUTRAS RECEITAS DE CAPITAL"],
+ [null,"Receitas (linha 60 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 61 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 62 do bloco — sem código no modelo)"],
+ ["RREO1OutrasReceitasDeCapital","Demais Receitas de Capital"],
+ ["ReceitasIntraOrcamentariasTotal","RECEITAS (INTRA-ORÇAMENTÁRIAS) (II)"],
+ ["SubtotalDasReceitas","SUBTOTAL DAS RECEITAS (III) = (I + II)"],
+ [null,"Receitas (linha 66 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 67 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 68 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 69 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 70 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 71 do bloco — sem código no modelo)"],
+ [null,"Receitas (linha 72 do bloco — sem código no modelo)"],
+ ["TotalReceitas","TOTAL DAS RECEITAS (V) = (III + IV)"],
+ [null,"Receitas (linha 74 do bloco — sem código no modelo)"],
+ ["TotalReceitasComDeficit","TOTAL COM DÉFICIT (VII) = (V + VI)"],
+ ["SaldoDeExerciciosAnterioresUtilizadosParaCreditosAdicionais","SALDOS DE EXERCÍCIOS ANTERIORES"],
+ [null,"Receitas (linha 77 do bloco — sem código no modelo)"],
+ ["SuperavitFinanceiro","Superávit Financeiro Utilizado para Créditos Adicionais"]
+];
+const DESP = [
+ ["DespesasExcetoIntraOrcamentarias","DESPESAS (EXCETO INTRA-ORÇAMENTÁRIAS) (VIII)"],
+ ["DespesasCorrentes","DESPESAS CORRENTES"],
+ ["PessoalEEncargosSociais","PESSOAL E ENCARGOS SOCIAIS"],
+ ["JurosEEncargosDaDivida","JUROS E ENCARGOS DA DÍVIDA"],
+ ["OutrasDespesasCorrentes","OUTRAS DESPESAS CORRENTES"],
+ ["DespesasDeCapital","DESPESAS DE CAPITAL"],
+ ["Investimentos","INVESTIMENTOS"],
+ ["InversoesFinanceiras","INVERSÕES FINANCEIRAS"],
+ ["AmortizacaoDaDivida","AMORTIZAÇÃO DA DÍVIDA"],
+ ["ReservaDeContingencia","RESERVA DE CONTINGÊNCIA"],
+ ["DespesasIntraOrcamentariasTotal","DESPESAS (INTRA-ORÇAMENTÁRIAS) (IX)"],
+ ["SubtotalDasDespesas","SUBTOTAL DAS DESPESAS (X) = (VIII + IX)"],
+ [null,"Despesas (linha 13 do bloco — sem código no modelo)"],
+ [null,"Despesas (linha 14 do bloco — sem código no modelo)"],
+ [null,"Despesas (linha 15 do bloco — sem código no modelo)"],
+ [null,"Despesas (linha 16 do bloco — sem código no modelo)"],
+ [null,"Despesas (linha 17 do bloco — sem código no modelo)"],
+ [null,"Despesas (linha 18 do bloco — sem código no modelo)"],
+ [null,"Despesas (linha 19 do bloco — sem código no modelo)"],
+ ["TotalDespesas","TOTAL DAS DESPESAS (XII) = (X + XI)"],
+ ["Superavit","SUPERÁVIT (XIII)"],
+ ["TotalDespesasComSuperavit","TOTAL COM SUPERÁVIT (XIV) = (XII + XIII)"],
+ [null,"Despesas (linha 23 do bloco — sem código no modelo)"]
+];
+const REC_INTRA = [
+ ["ReceitasIntraOrcamentarias","RECEITAS (INTRA-ORÇAMENTÁRIAS) (II)"],
+ ["ReceitasCorrentesIntra","RECEITAS CORRENTES"],
+ [null,"Receitas intra-orçamentárias (linha 3 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 4 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 5 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 6 do bloco — sem código no modelo)"],
+ ["ReceitaDeContribuicoesIntra","CONTRIBUIÇÕES"],
+ ["ContribuicoesSociaisIntra","Contribuições Sociais"],
+ [null,"Receitas intra-orçamentárias (linha 9 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 10 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 11 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 12 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 13 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 14 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 15 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 16 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 17 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 18 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 19 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 20 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 21 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 22 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 23 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 24 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 25 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 26 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 27 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 28 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 29 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 30 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 31 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 32 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 33 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 34 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 35 do bloco — sem código no modelo)"],
+ ["OutrasReceitasCorrentesIntra","OUTRAS RECEITAS CORRENTES"],
+ [null,"Receitas intra-orçamentárias (linha 37 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 38 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 39 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 40 do bloco — sem código no modelo)"],
+ ["ReceitasCorrentesDiversasIntra","Demais Receitas Correntes"],
+ [null,"Receitas intra-orçamentárias (linha 42 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 43 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 44 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 45 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 46 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 47 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 48 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 49 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 50 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 51 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 52 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 53 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 54 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 55 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 56 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 57 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 58 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 59 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 60 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 61 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 62 do bloco — sem código no modelo)"],
+ [null,"Receitas intra-orçamentárias (linha 63 do bloco — sem código no modelo)"]
+];
+const DESP_INTRA = [
+ ["DespesasIntraOrcamentarias","DESPESAS (INTRA-ORÇAMENTÁRIAS) (IX)"],
+ ["DespesasCorrentesIntra","DESPESAS CORRENTES"],
+ ["PessoalEEncargosSociaisIntra","PESSOAL E ENCARGOS SOCIAIS"],
+ ["JurosEEncargosDaDividaIntra","JUROS E ENCARGOS DA DÍVIDA"],
+ ["OutrasDespesasCorrentesIntra","OUTRAS DESPESAS CORRENTES"],
+ ["DespesasDeCapitalIntra","DESPESAS DE CAPITAL"],
+ [null,"Despesas intra-orçamentárias (linha 7 do bloco — sem código no modelo)"],
+ [null,"Despesas intra-orçamentárias (linha 8 do bloco — sem código no modelo)"],
+ ["AmortizacaoDaDividaIntra","AMORTIZAÇÃO DA DÍVIDA"],
+ [null,"Despesas intra-orçamentárias (linha 10 do bloco — sem código no modelo)"]
+];
+
+const SECTIONS = [
+ { nome:'RECEITAS', title:/^"?RECEITAS"?\s*;/, cols:COLS_REC, rows:REC },
+ { nome:'DESPESAS', title:/^"?DESPESAS"?\s*;/, cols:COLS_DESP, rows:DESP },
+ { nome:'RECEITAS INTRA-ORÇAMENTÁRIAS', title:/^"?RECEITAS INTRA/, cols:COLS_REC, rows:REC_INTRA },
+ { nome:'DESPESAS INTRA-ORÇAMENTÁRIAS', title:/^"?DESPESAS INTRA/, cols:COLS_DESP, rows:DESP_INTRA }
+];
+
+/* ---------- Utilitários ---------- */
+function decode(buf){
+  try{ return new TextDecoder('utf-8',{fatal:true}).decode(buf); }
+  catch(e){ return new TextDecoder('windows-1252').decode(buf); }
+}
+/* número brasileiro; valores entre parênteses são negativos (mantém o sinal, como no JSON modelo) */
+const NUM=/^\(?-?\d{1,3}(\.\d{3})*(,\d+)?\)?$|^\(?-?\d+(,\d+)?\)?$/;
+function parseNum(s){
+  s=s.trim();
+  const neg=/^\(.*\)$/.test(s)||s.startsWith('-');
+  const v=Number(s.replace(/[()\-]/g,'').replace(/\./g,'').replace(',','.'));
+  return neg?-v:v;
+}
+/* células da linha se TODAS forem numéricas (ou "-"); senão null */
+function numRow(line){
+  const cells=line.split(';').map(c=>c.replace(/"/g,'').trim());
+  while(cells.length&&cells[cells.length-1]==='') cells.pop();
+  if(cells.length<2) return null;
+  return cells.every(c=>NUM.test(c)||c==='-')?cells:null;
+}
+/* a partir de uma linha-título, pula os cabeçalhos e coleta as linhas numéricas consecutivas */
+function collectBlock(lines,start){
+  let i=start+1;
+  while(i<lines.length&&!numRow(lines[i])) i++;
+  const out=[];
+  while(i<lines.length){ const r=numRow(lines[i]); if(!r) break; out.push(r); i++; }
+  return out;
+}
+
+/* ---------- Conversão ---------- */
+function convert(csvText, meta){
+  const txt=csvText.replace(/^\uFEFF/,''), warns=[];
+  const lines=txt.split(/\r?\n/);
+
+  // 1) exercício: do CSV, se houver; senão, do campo de metadados
+  const mEx=txt.match(/EXERC.{1,3}CIO DE\s+(\d{4})/i);
+  let exercicio;
+  if(mEx) exercicio=+mEx[1];
+  else{ exercicio=+meta.exercicio; warns.push(`O CSV não informa o exercício; usei o valor do campo de metadados (${exercicio}). Confira.`); }
+  if(!exercicio) throw new Error('Exercício não informado.');
+
+  // 2) período: vem do cabeçalho "No 5º Bimestre"
+  const mP=txt.match(/No\s+(\d)\S{0,2}\s*Bimestre/i);
+  if(!mP) throw new Error('Não encontrei o bimestre no cabeçalho (ex.: "No 5º Bimestre").');
+  const periodo=+mP[1];
+
+  const base={exercicio,demonstrativo:meta.demonstrativo,periodo,periodicidade:meta.periodicidade,instituicao:meta.instituicao,cod_ibge:meta.cod_ibge,
+    uf:meta.uf,populacao:meta.populacao,anexo:meta.anexo,esfera:meta.esfera,rotulo:meta.rotulo};
+  const items=[];
+
+  // 3) blocos
+  SECTIONS.forEach((sec,si)=>{
+    const i=lines.findIndex(l=>sec.title.test(l.trim()));
+    if(i<0) throw new Error(`Não encontrei o bloco "${sec.nome}" no CSV.`);
+    const rows=collectBlock(lines,i);
+    if(rows.length!==sec.rows.length) warns.push(`Esperava ${sec.rows.length} linhas no bloco "${sec.nome}" e encontrei ${rows.length}; o mapeamento posicional pode estar errado.`);
+    rows.slice(0,sec.rows.length).forEach((r,ri)=>{
+      const [cod,conta]=sec.rows[ri];
+      sec.cols.forEach((col,ci)=>{
+        const raw=(r[ci]||'').trim(); if(!raw||!NUM.test(raw)) return;
+        const v=parseNum(raw); if(v===0) return;
+        if(!cod) warns.push(`Bloco "${sec.nome}", linha ${ri+1} tem valor (${raw}) mas não há código no modelo — gravada como "LinhaSemCodigo_${si+1}_${ri+1}". Ajuste o mapeamento.`);
+        items.push({...base,coluna:col,cod_conta:cod||`LinhaSemCodigo_${si+1}_${ri+1}`,conta,valor:v});
+      });
+    });
+  });
+
+  const q=`an_exercicio=${exercicio}&nr_periodo=${periodo}&co_tipo_demonstrativo=${meta.demonstrativo}&no_anexo=${encodeURIComponent(meta.anexo).replace(/%20/g,'+')}&id_ente=${meta.cod_ibge}`;
+  const href=`${BASE_URL}/tt/rreo?${q}`;
+  const json={items,hasMore:false,limit:5000,offset:0,count:items.length,
+    links:[{rel:'self',href},{rel:'describedby',href:`${BASE_URL}/metadata-catalog/tt/item`},{rel:'first',href}]};
+  return {json,warns,exercicio,periodo};
+}
+
+/* ---------- Interface ---------- */
+const $=id=>document.getElementById(id);
+const metaDefs=[['instituicao','Instituição','text'],['cod_ibge','Cód. IBGE','number'],['uf','UF','text'],['populacao','População','number'],['anexo','Anexo','text'],['esfera','Esfera','text'],['periodicidade','Periodicidade','text'],['exercicio','Exercício (se não vier no CSV)','number']];
+$('meta').innerHTML=metaDefs.map(([k,l,t])=>`<div><label class="field-label">${l}</label><input type="${t}" data-k="${k}" value="${META[k]}"></div>`).join('');
+const readMeta=()=>{const m={...META}; document.querySelectorAll('[data-k]').forEach(i=>m[i.dataset.k]=i.type==='number'?+i.value:i.value); return m;};
+
+let lastBlob=null,lastName='rreo_anexo_1.json';
+function download(){ if(!lastBlob) return; const a=document.createElement('a'); a.href=URL.createObjectURL(lastBlob); a.download=lastName; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
+
+async function handle(file){
+  $('errBox').hidden=true; $('result').hidden=true;
+  try{
+    const txt=decode(await file.arrayBuffer());
+    const r=convert(txt,readMeta());
+    lastBlob=new Blob([JSON.stringify(r.json)],{type:'application/json'});
+    lastName='rreo_anexo_1.json';
+    $('summary').innerHTML=`<dt>Arquivo:</dt><dd>${file.name}</dd><dt>Exercício:</dt><dd>${r.exercicio}</dd><dt>Período:</dt><dd>${r.periodo}º bimestre</dd><dt>Itens gerados:</dt><dd>${r.json.count}</dd>`;
+    $('warns').innerHTML=r.warns.map(w=>`<li>${w}</li>`).join(''); $('warnBox').hidden=!r.warns.length;
+    $('result').hidden=false; download();
+  }catch(e){ $('errMsg').textContent='Erro ao processar o arquivo: '+e.message; $('errBox').hidden=false; }
+}
+
+$('file').addEventListener('change',e=>{ if(e.target.files[0]) handle(e.target.files[0]); e.target.value=''; });
+$('again').addEventListener('click',download);
+const d=$('drop');
+['dragenter','dragover'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.add('over');}));
+['dragleave','drop'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.remove('over');}));
+d.addEventListener('drop',e=>{ if(e.dataTransfer.files[0]) handle(e.dataTransfer.files[0]); });
+</script>
+
+</body>
+</html>
